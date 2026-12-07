@@ -49,34 +49,28 @@ export type MatchCategory = "Match" | "Partial Match" | "Less Match";
 
 export type Stage =
   | "draft"
-  | "vp"
-  | "svp"
-  | "direksi1"
-  | "direksi2"
-  | "direksi3"
+  /** Peninjauan paralel: VP SDM, SVP SDM, dan Direksi 1–3 menulis catatan bersamaan. */
+  | "review"
   | "dirut"
   | "pihc"
   | "selesai"
   /** Rejected by PIHC (final). */
   | "ditolak";
 
-export const APPROVAL_STAGES: Stage[] = [
-  "vp",
-  "svp",
-  "direksi1",
-  "direksi2",
-  "direksi3",
-  "dirut",
-  "pihc",
-];
+/** Peninjau paralel; tidak ada urutan di antara mereka. */
+export type ReviewerRole = "vp" | "svp" | "direksi1" | "direksi2" | "direksi3";
+
+export const REVIEWERS: ReviewerRole[] = ["vp", "svp", "direksi1", "direksi2", "direksi3"];
+
+export function isReviewer(role: string): role is ReviewerRole {
+  return (REVIEWERS as string[]).includes(role);
+}
+
+export const APPROVAL_STAGES: Stage[] = ["review", "dirut", "pihc"];
 
 export const STAGE_LABEL: Record<Stage, string> = {
   draft: "Draf HR",
-  vp: "VP SDM",
-  svp: "SVP SDM",
-  direksi1: "Direksi 1",
-  direksi2: "Direksi 2",
-  direksi3: "Direksi 3",
+  review: "Peninjauan paralel",
   dirut: "Direktur Utama",
   pihc: "PIHC",
   selesai: "Selesai",
@@ -85,11 +79,7 @@ export const STAGE_LABEL: Record<Stage, string> = {
 
 export const STAGE_TASK: Record<Stage, string> = {
   draft: "Menyusun usulan",
-  vp: "Pemberian catatan",
-  svp: "Pemberian catatan",
-  direksi1: "Pemberian catatan",
-  direksi2: "Pemberian catatan",
-  direksi3: "Pemberian catatan",
+  review: "Pemberian catatan oleh VP SDM, SVP SDM, dan Direksi 1–3",
   dirut: "Pemilihan dan penetapan calon",
   pihc: "Persetujuan akhir · Kelengkapan persyaratan",
   selesai: "Usulan selesai",
@@ -157,18 +147,27 @@ export interface PositionMatch {
 
 export interface Candidate {
   badge: string;
-  source: "Diri sendiri" | "Atasan Langsung" | "HR (Rekomendasi)" | "HR (Daftar Talenta)";
+  source:
+    | "Diri sendiri"
+    | "Atasan Langsung"
+    | "HR (Rekomendasi)"
+    | "HR (Daftar Talenta)"
+    | "HR (Alternatif Partial Match)";
+  /** Justifikasi dan rencana pengembangan; wajib untuk kandidat Partial Match alternatif (FR-29). */
+  alternative?: string;
 }
 
 export interface LogEntry {
   at: string;
-  stage: Stage | "hr";
+  /** Pelaku: HR atau peran approver (vp, svp, direksi1–3, dirut, pihc). */
+  stage: RoleKey | "hr";
   action: string;
   note?: string;
 }
 
 export interface Note {
-  stage: Stage;
+  /** Peninjau (VP SDM, SVP SDM, Direksi 1–3) atau Direktur Utama yang menulis catatan. */
+  by: RoleKey;
   badge: string;
   text: string;
 }
@@ -772,11 +771,11 @@ function createSeed(): Store {
       },
       {
         badge: "000004",
-        score: 84,
+        score: 86,
         reason: "Kinerja dan asesmen kuat",
         gap: "pengalaman lintas fungsi",
         change: "baru",
-        indicators: { asesmen: 85, kinerja: 86, riwayat: 80, pendidikan: 84 },
+        indicators: { asesmen: 87, kinerja: 88, riwayat: 84, pendidikan: 86 },
       },
     ],
     "P-MK": [
@@ -790,12 +789,12 @@ function createSeed(): Store {
         indicators: { asesmen: 90, kinerja: 92, riwayat: 90, pendidikan: 88 },
       },
       {
-        badge: "000006",
+        badge: "000012",
         score: 86,
-        reason: "Pengelolaan data dan pelaporan baik",
-        gap: "pengalaman fungsi keuangan",
+        reason: "Kinerja unggul dan pelaporan baik",
+        gap: "perencanaan strategis",
         change: "baru",
-        indicators: { asesmen: 86, kinerja: 87, riwayat: 82, pendidikan: 88 },
+        indicators: { asesmen: 86, kinerja: 90, riwayat: 80, pendidikan: 84 },
       },
       {
         badge: "000002",
@@ -914,41 +913,80 @@ function createSeed(): Store {
     hrNote: "",
   });
 
+  const sent = (by: ReviewerRole, at: string): LogEntry => ({
+    at,
+    stage: by,
+    action: "Catatan dikirim",
+    note: "Seluruh kandidat diteruskan",
+  });
+
   const proposals: Proposal[] = [
     mk(
       "U-2026-006",
       "P-MP",
       "Manajer Produksi",
       "2026-12-01",
-      "vp",
+      "review",
       "2026-12-01",
       [
         { badge: "000001", source: "Diri sendiri" },
         { badge: "000002", source: "HR (Rekomendasi)" },
         { badge: "000004", source: "HR (Rekomendasi)" },
       ],
-      [{ at: "2026-12-01T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" }],
+      [
+        { at: "2026-12-01T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+        sent("direksi1", "2026-12-02T10:05"),
+        sent("svp", "2026-12-02T14:20"),
+        sent("direksi2", "2026-12-03T08:40"),
+        sent("direksi3", "2026-12-03T13:15"),
+      ],
+      [
+        { by: "svp", badge: "000001", text: "Layak; pengalaman produksi lintas lini kuat." },
+        { by: "svp", badge: "000002", text: "Layak; asesmen dan pendidikan relevan." },
+        { by: "svp", badge: "000004", text: "Perlu pengalaman lintas fungsi sebagai pengembangan." },
+        { by: "direksi1", badge: "000001", text: "Direkomendasikan karena kompetensi teknis dan kepemimpinan sesuai." },
+        { by: "direksi1", badge: "000002", text: "Layak; perkuat kepemimpinan lintas unit." },
+        { by: "direksi1", badge: "000004", text: "Layak dipertimbangkan sebagai pembanding." },
+        { by: "direksi2", badge: "000001", text: "Layak." },
+        { by: "direksi2", badge: "000002", text: "Layak." },
+        { by: "direksi2", badge: "000004", text: "Perlu pendalaman bidang produksi." },
+        { by: "direksi3", badge: "000001", text: "Pertimbangkan penguatan perencanaan anggaran unit." },
+        { by: "direksi3", badge: "000002", text: "Layak; kompetensi operasional kuat." },
+        { by: "direksi3", badge: "000004", text: "Layak dengan catatan pengembangan." },
+      ],
     ),
     mk(
       "U-2026-007",
       "P-MOPR",
       "Manajer Operasi",
       "2026-12-03",
-      "vp",
+      "review",
       "2026-12-03",
       [
         { badge: "000002", source: "Diri sendiri" },
         { badge: "000004", source: "HR (Rekomendasi)" },
         { badge: "000006", source: "HR (Rekomendasi)" },
       ],
-      [{ at: "2026-12-03T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" }],
+      [
+        { at: "2026-12-03T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+        sent("svp", "2026-12-03T11:00"),
+        sent("direksi1", "2026-12-04T08:30"),
+      ],
+      [
+        { by: "svp", badge: "000002", text: "Layak; pengalaman operasional sesuai kebutuhan jabatan." },
+        { by: "svp", badge: "000004", text: "Perlu pengalaman operasi sebagai pengembangan." },
+        { by: "svp", badge: "000006", text: "Layak dengan catatan pengembangan." },
+        { by: "direksi1", badge: "000002", text: "Direkomendasikan." },
+        { by: "direksi1", badge: "000004", text: "Layak sebagai pembanding." },
+        { by: "direksi1", badge: "000006", text: "Perkuat pemahaman proses operasi." },
+      ],
     ),
     mk(
       "U-2026-008",
       "P-MSDM",
       "Manajer SDM",
       "2026-12-04",
-      "vp",
+      "review",
       "2026-12-04",
       [
         { badge: "000006", source: "Diri sendiri" },
@@ -1000,9 +1038,9 @@ function createSeed(): Store {
           { at: "2026-12-03T10:00", stage: "dirut", action: "Calon ditetapkan", note: "Bhima Adiputra" },
         ],
         [
-          { stage: "vp", badge: "000002", text: "Lanjutkan verifikasi. Perkuat kepemimpinan lintas unit." },
-          { stage: "svp", badge: "000004", text: "Perlu pengalaman lintas fungsi sebagai pengembangan." },
-          { stage: "direksi1", badge: "000002", text: "Direkomendasikan untuk promosi karena kompetensi teknis dan leadership sesuai kebutuhan jabatan." },
+          { by: "vp", badge: "000002", text: "Lanjutkan verifikasi. Perkuat kepemimpinan lintas unit." },
+          { by: "svp", badge: "000004", text: "Perlu pengalaman lintas fungsi sebagai pengembangan." },
+          { by: "direksi1", badge: "000002", text: "Direkomendasikan untuk promosi karena kompetensi teknis dan leadership sesuai kebutuhan jabatan." },
         ],
       ),
       selectedBadge: "000002",
@@ -1013,8 +1051,8 @@ function createSeed(): Store {
       "U-2026-009",
       "P-MAN",
       "Manajer Anggaran",
-      "2026-11-30",
-      "svp",
+      "2026-12-02",
+      "review",
       "2026-12-02",
       [
         { badge: "000012", source: "Atasan Langsung" },
@@ -1022,10 +1060,10 @@ function createSeed(): Store {
         { badge: "000002", source: "HR (Daftar Talenta)" },
       ],
       [
-        { at: "2026-11-30T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
-        { at: "2026-12-02T10:00", stage: "vp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
+        { at: "2026-12-02T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+        sent("vp", "2026-12-02T10:00"),
       ],
-      [{ stage: "vp", badge: "000012", text: "Kinerja unggul; pertimbangkan penugasan lintas unit." }],
+      [{ by: "vp", badge: "000012", text: "Kinerja unggul; pertimbangkan penugasan lintas unit." }],
     ),
     // U-2026-010 · rejected by PIHC (final status "Ditolak PIHC").
     {
@@ -1056,7 +1094,7 @@ function createSeed(): Store {
           note: "Wawancara, kesehatan, dan LHKPN belum lengkap untuk calon yang ditetapkan.",
         },
       ],
-      [{ stage: "vp", badge: "000013", text: "Dokumen persyaratan masih perlu dilengkapi." }],
+      [{ by: "vp", badge: "000013", text: "Dokumen persyaratan masih perlu dilengkapi." }],
       ),
       selectedBadge: "000013",
       designatedBadge: "000013",
@@ -1083,7 +1121,7 @@ function createSeed(): Store {
           { at: "2026-11-30T10:00", stage: "direksi2", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
           { at: "2026-12-03T10:00", stage: "direksi3", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
         ],
-        [{ stage: "direksi1", badge: "000009", text: "Konsistensi KPI dan pengalaman lini produksi sesuai kebutuhan." }],
+        [{ by: "direksi1", badge: "000009", text: "Konsistensi KPI dan pengalaman lini produksi sesuai kebutuhan." }],
       ),
       held: true,
     },
@@ -1093,8 +1131,8 @@ function createSeed(): Store {
         "U-2026-012",
         "P-MTI",
         "Manajer Teknologi Informasi",
-        "2026-11-20",
-        "direksi3",
+        "2026-11-29",
+        "review",
         "2026-11-29",
         [
           { badge: "000004", source: "HR (Rekomendasi)" },
@@ -1102,11 +1140,11 @@ function createSeed(): Store {
           { badge: "000012", source: "HR (Daftar Talenta)" },
         ],
         [
-          { at: "2026-11-20T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
-          { at: "2026-11-22T10:00", stage: "vp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-          { at: "2026-11-24T10:00", stage: "svp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-          { at: "2026-11-27T10:00", stage: "direksi1", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-          { at: "2026-11-29T10:00", stage: "direksi2", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
+          { at: "2026-11-29T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+          sent("vp", "2026-11-29T14:00"),
+          sent("svp", "2026-11-29T16:00"),
+          sent("direksi1", "2026-11-30T10:00"),
+          sent("direksi2", "2026-12-01T09:00"),
         ],
       ),
     },
@@ -1133,10 +1171,10 @@ function createSeed(): Store {
           { at: "2026-12-03T10:00", stage: "direksi3", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
         ],
         [
-          { stage: "vp", badge: "000012", text: "Kinerja unggul; pertimbangkan penugasan lintas unit." },
-          { stage: "vp", badge: "000004", text: "Perlu pengalaman pemasaran sebagai pengembangan." },
-          { stage: "svp", badge: "000012", text: "Lanjutkan verifikasi. Perkuat pengalaman pemasaran." },
-          { stage: "direksi1", badge: "000001", text: "Pengalaman produksi dapat mendukung perencanaan penjualan." },
+          { by: "vp", badge: "000012", text: "Kinerja unggul; pertimbangkan penugasan lintas unit." },
+          { by: "vp", badge: "000004", text: "Perlu pengalaman pemasaran sebagai pengembangan." },
+          { by: "svp", badge: "000012", text: "Lanjutkan verifikasi. Perkuat pengalaman pemasaran." },
+          { by: "direksi1", badge: "000001", text: "Pengalaman produksi dapat mendukung perencanaan penjualan." },
         ],
       ),
     },
@@ -1191,7 +1229,7 @@ function createSeed(): Store {
           { at: "2026-11-17T10:00", stage: "dirut", action: "Calon ditetapkan", note: "Citra Lestari" },
           { at: "2026-11-18T13:00", stage: "pihc", action: "Persetujuan akhir", note: "Citra Lestari" },
         ],
-        [{ stage: "direksi1", badge: "000012", text: "Kinerja unggul dan dokumen persyaratan lengkap." }],
+        [{ by: "direksi1", badge: "000012", text: "Kinerja unggul dan dokumen persyaratan lengkap." }],
       ),
       selectedBadge: "000012",
       designatedBadge: "000012",
@@ -1201,8 +1239,8 @@ function createSeed(): Store {
       "U-2026-016",
       "P-MPL",
       "Manajer Pelatihan",
-      "2026-12-01",
-      "direksi1",
+      "2026-12-04",
+      "review",
       "2026-12-04",
       [
         { badge: "000004", source: "HR (Rekomendasi)" },
@@ -1210,19 +1248,19 @@ function createSeed(): Store {
         { badge: "000006", source: "HR (Daftar Talenta)" },
       ],
       [
-        { at: "2026-12-01T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
-        { at: "2026-12-02T10:00", stage: "vp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-        { at: "2026-12-04T09:00", stage: "svp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
+        { at: "2026-12-04T08:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+        sent("vp", "2026-12-04T08:30"),
+        sent("svp", "2026-12-04T09:00"),
       ],
-      [{ stage: "vp", badge: "000004", text: "Perlu pengalaman lintas fungsi sebagai pengembangan." }],
+      [{ by: "vp", badge: "000004", text: "Perlu pengalaman lintas fungsi sebagai pengembangan." }],
     ),
     // U-2026-017 · Direksi 2, 1 day left.
     mk(
       "U-2026-017",
       "P-MAD",
       "Manajer Administrasi",
-      "2026-11-27",
-      "direksi2",
+      "2026-12-03",
+      "review",
       "2026-12-03",
       [
         { badge: "000012", source: "HR (Rekomendasi)" },
@@ -1230,10 +1268,10 @@ function createSeed(): Store {
         { badge: "000004", source: "HR (Daftar Talenta)" },
       ],
       [
-        { at: "2026-11-27T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
-        { at: "2026-11-28T10:00", stage: "vp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-        { at: "2026-11-30T10:00", stage: "svp", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
-        { at: "2026-12-03T10:00", stage: "direksi1", action: "Catatan dikirim", note: "Seluruh kandidat diteruskan" },
+        { at: "2026-12-03T09:00", stage: "hr", action: "Usulan dikirim", note: "3 kandidat" },
+        sent("vp", "2026-12-03T10:00"),
+        sent("svp", "2026-12-03T15:00"),
+        sent("direksi1", "2026-12-04T09:00"),
       ],
     ),
   ];
@@ -1319,24 +1357,24 @@ function createSeed(): Store {
   ];
 
   const notifs: Notif[] = [
-    { id: "n1", role: "vp", kind: "Pengingat persetujuan", title: "U-2026-006 · Manajer Produksi", body: "Batas keputusan VP terlewati 1 hari.", at: "2026-12-04T06:00", proposalId: "U-2026-006", read: false },
-    { id: "n2", role: "vp", kind: "Usulan baru", title: "U-2026-007 · Manajer Operasi", body: "Menunggu catatan VP SDM.", at: "2026-12-03T09:00", proposalId: "U-2026-007", read: false },
-    { id: "n3", role: "vp", kind: "Usulan baru", title: "U-2026-008 · Manajer SDM", body: "Menunggu catatan VP SDM.", at: "2026-12-04T09:00", proposalId: "U-2026-008", read: false },
+    { id: "n1", role: "vp", kind: "Pengingat persetujuan", title: "U-2026-006 · Manajer Produksi", body: "Batas catatan VP SDM terlewati 1 hari. SVP SDM dan Direksi 1–3 sudah mengirim catatan; Direktur Utama menunggu catatan Anda.", at: "2026-12-04T06:00", proposalId: "U-2026-006", read: false },
+    { id: "n2", role: "vp", kind: "Usulan baru", title: "U-2026-007 · Manajer Operasi", body: "Peninjauan paralel · tulis catatan Anda untuk setiap kandidat.", at: "2026-12-03T09:00", proposalId: "U-2026-007", read: false },
+    { id: "n3", role: "vp", kind: "Usulan baru", title: "U-2026-008 · Manajer SDM", body: "Peninjauan paralel · tulis catatan Anda untuk setiap kandidat.", at: "2026-12-04T09:00", proposalId: "U-2026-008", read: false },
     { id: "n3b", role: "pihc", kind: "Usulan baru", title: "U-2026-003 · Manajer Operasi Produksi", body: "Calon ditetapkan: Bhima Adiputra. Menunggu persetujuan akhir PIHC.", at: "2026-12-03T10:00", proposalId: "U-2026-003", read: false },
-    { id: "n4", role: "hr", kind: "Eskalasi SLA", title: "U-2026-006 · Manajer Produksi", body: "Persetujuan VP SDM melewati batas waktu 1 hari.", at: "2026-12-04T06:00", proposalId: "U-2026-006", read: false },
+    { id: "n4", role: "hr", kind: "Eskalasi SLA", title: "U-2026-006 · Manajer Produksi", body: "Catatan VP SDM melewati batas waktu 1 hari (4 dari 5 catatan terkirim).", at: "2026-12-04T06:00", proposalId: "U-2026-006", read: false },
     { id: "n5", role: "hr", kind: "Pembaruan data", title: "Sinkronisasi PI Smart gagal", body: "Sistem menggunakan data terakhir yang tersimpan (31/10/2026).", at: "2026-11-01T01:00", read: false },
     { id: "n6", role: "hr", kind: "Usulan baru", title: "Pencalonan diri baru", body: "Budi Budiman mencalonkan diri untuk Manajer Produksi.", at: "2026-11-20T10:00", read: false },
-    { id: "n7", role: "karyawan", kind: "Status pencalonan", title: "U-2026-006 · Manajer Produksi", body: "Pencalonan Anda menunggu catatan VP SDM.", at: "2026-12-01T09:00", proposalId: "U-2026-006", read: false },
+    { id: "n7", role: "karyawan", kind: "Status pencalonan", title: "U-2026-006 · Manajer Produksi", body: "Pencalonan Anda sedang dalam peninjauan paralel.", at: "2026-12-01T09:00", proposalId: "U-2026-006", read: false },
     { id: "n8", role: "karyawan", kind: "Dokumen", title: "Syarat promosi", body: "Wawancara, kesehatan, dan LHKPN masih menunggu.", at: "2026-11-25T08:00", read: false },
     { id: "n9", role: "karyawan", kind: "Asesmen", title: "Asesmen valid", body: "Asesmen diperbarui 31 Oktober 2026.", at: "2026-10-31T08:00", read: false },
-    { id: "n10", role: "atasan", kind: "Status pencalonan", title: "Budi Budiman · Manajer Produksi", body: "Pencalonan bawahan menunggu catatan VP SDM.", at: "2026-12-01T09:00", proposalId: "U-2026-006", read: false },
+    { id: "n10", role: "atasan", kind: "Status pencalonan", title: "Budi Budiman · Manajer Produksi", body: "Pencalonan bawahan sedang dalam peninjauan paralel.", at: "2026-12-01T09:00", proposalId: "U-2026-006", read: false },
     { id: "n11", role: "atasan", kind: "Kecocokan", title: "Kecocokan bawahan", body: "2 bawahan belum dapat ditentukan kategorinya.", at: "2026-11-25T08:00", read: false },
     { id: "n12", role: "atasan", kind: "Data", title: "Diandra Pertiwi", body: "Nilai akhir kinerja belum tersedia.", at: "2026-11-25T08:00", read: false },
-    { id: "n13", role: "svp", kind: "Usulan baru", title: "U-2026-009 · Manajer Anggaran", body: "Menunggu keputusan SVP SDM. Jatuh tempo hari ini.", at: "2026-12-02T10:00", proposalId: "U-2026-009", read: false },
-    { id: "n14", role: "direksi1", kind: "Usulan baru", title: "U-2026-016 · Manajer Pelatihan", body: "Menunggu keputusan Direksi 1.", at: "2026-12-04T09:00", proposalId: "U-2026-016", read: false },
-    { id: "n15", role: "direksi2", kind: "Usulan baru", title: "U-2026-017 · Manajer Administrasi", body: "Menunggu keputusan Direksi 2.", at: "2026-12-03T10:00", proposalId: "U-2026-017", read: false },
-    { id: "n16", role: "direksi3", kind: "Pengingat persetujuan", title: "U-2026-012 · Manajer Teknologi Informasi", body: "Batas keputusan Direksi 3 terlewati 3 hari.", at: "2026-12-04T06:00", proposalId: "U-2026-012", read: false },
-    { id: "n17", role: "dirut", kind: "Usulan baru", title: "U-2026-013 · Manajer Penjualan", body: "Menunggu pemilihan dan penetapan calon Direktur Utama.", at: "2026-12-04T09:00", proposalId: "U-2026-013", read: false },
+    { id: "n13", role: "svp", kind: "Usulan baru", title: "U-2026-009 · Manajer Anggaran", body: "Peninjauan paralel · tulis catatan Anda. Jatuh tempo hari ini.", at: "2026-12-02T10:00", proposalId: "U-2026-009", read: false },
+    { id: "n14", role: "direksi1", kind: "Usulan baru", title: "U-2026-016 · Manajer Pelatihan", body: "Peninjauan paralel · tulis catatan Anda untuk setiap kandidat.", at: "2026-12-04T09:00", proposalId: "U-2026-016", read: false },
+    { id: "n15", role: "direksi2", kind: "Usulan baru", title: "U-2026-017 · Manajer Administrasi", body: "Peninjauan paralel · tulis catatan Anda untuk setiap kandidat.", at: "2026-12-03T10:00", proposalId: "U-2026-017", read: false },
+    { id: "n16", role: "direksi3", kind: "Pengingat persetujuan", title: "U-2026-012 · Manajer Teknologi Informasi", body: "Batas catatan Direksi 3 terlewati 3 hari. Direktur Utama menunggu catatan Anda.", at: "2026-12-04T06:00", proposalId: "U-2026-012", read: false },
+    { id: "n17", role: "dirut", kind: "Usulan baru", title: "U-2026-013 · Manajer Penjualan", body: "Kelima catatan peninjau sudah terkumpul. Menunggu pemilihan dan penetapan calon.", at: "2026-12-04T09:00", proposalId: "U-2026-013", read: false },
     { id: "n18", role: "pihc", kind: "Usulan baru", title: "U-2026-014 · Manajer Gudang", body: "Calon ditetapkan: Andi Saputra. Kelengkapan persyaratan belum terpenuhi.", at: "2026-12-04T09:00", proposalId: "U-2026-014", read: false },
     { id: "n19", role: "hr", kind: "Usulan ditolak PIHC", title: "U-2026-010 · Manajer Pemeliharaan", body: "PIHC menolak calon Andi Saputra: wawancara, kesehatan, dan LHKPN belum lengkap.", at: "2026-12-04T13:00", proposalId: "U-2026-010", read: false },
     { id: "n20", role: "hr", kind: "Persetujuan akhir", title: "U-2026-015 · Manajer Akuntansi", body: "PIHC menyetujui Citra Lestari.", at: "2026-11-18T13:00", proposalId: "U-2026-015", read: true },
@@ -1349,7 +1387,6 @@ function createSeed(): Store {
    * seeded employee data so that Approvers see a number (they are allowed to), kept inside the band of
    * the candidate's match category: Match 85-95, Partial Match 70-84, Less Match below 70.
    */
-  const GRADE_POINTS: Record<string, number> = { A: 94, B: 86, C: 74, D: 62 };
   const proposalRecommendations: Record<string, Recommendation[]> = {};
   for (const p of proposals) {
     if (p.vacancyId in recommendations || p.vacancyId in proposalRecommendations) continue;
@@ -1357,24 +1394,16 @@ function createSeed(): Store {
     proposalRecommendations[p.vacancyId] = p.candidates.flatMap((c) => {
       const e = employees.find((x) => x.badge === c.badge);
       if (!e) return [];
-      const grades = [e.grades[2024], e.grades[2025]].map((g) => GRADE_POINTS[g ?? "C"] ?? 74);
-      const kinerja = Math.round((grades[0] + grades[1]) / 2);
-      const asesmen = e.assessment?.result === "Direkomendasikan" ? 90 : 72;
-      const steps = e.history ? e.history.split(" · ").length : 0;
-      const riwayat = Math.min(92, 74 + steps * 5);
-      const pendidikan = e.education.startsWith("S2") ? 90 : 84;
-      const raw = Math.round(kinerja * 0.4 + asesmen * 0.3 + riwayat * 0.2 + pendidikan * 0.1);
       const category = (matches[c.badge] ?? []).find((m) => m.positionId === p.vacancyId)?.category ?? "Match";
-      const score =
-        category === "Match" ? Math.min(95, Math.max(85, raw)) : category === "Partial Match" ? Math.min(84, Math.max(70, raw)) : Math.min(69, raw);
+      const est = estimateReadiness(e, category);
       return [
         {
           badge: c.badge,
-          score,
+          score: est.score,
           reason: e.strengths || "Kinerja dan asesmen sesuai kebutuhan jabatan",
           gap: (vacancy?.developmentArea && vacancy.developmentArea !== "-" ? vacancy.developmentArea : "pengalaman lintas fungsi").toLowerCase(),
           change: "baru" as const,
-          indicators: { asesmen, kinerja, riwayat, pendidikan },
+          indicators: est.indicators,
         },
       ];
     });
@@ -1408,6 +1437,30 @@ function createSeed(): Store {
     notifs,
     piSmartSync: { at: "2026-10-31T01:00", failed: true },
   };
+}
+
+const GRADE_POINTS: Record<string, number> = { A: 94, B: 86, C: 74, D: 62 };
+
+/**
+ * Readiness score derived from an employee's data, kept inside the band of the match category:
+ * Match 85-95, Partial Match 70-84, Less Match below 70. Used for the seeded proposals and as a
+ * fallback so a candidate outside a ranked list still shows a number (Approver and HR may see it).
+ */
+export function estimateReadiness(e: Employee, category: MatchCategory) {
+  const grades = [e.grades[2024], e.grades[2025]].map((g) => GRADE_POINTS[g ?? "C"] ?? 74);
+  const kinerja = Math.round((grades[0] + grades[1]) / 2);
+  const asesmen = e.assessment?.result === "Direkomendasikan" ? 90 : 72;
+  const steps = e.history ? e.history.split(" · ").length : 0;
+  const riwayat = Math.min(92, 74 + steps * 5);
+  const pendidikan = e.education.startsWith("S2") ? 90 : 84;
+  const raw = Math.round(kinerja * 0.4 + asesmen * 0.3 + riwayat * 0.2 + pendidikan * 0.1);
+  const score =
+    category === "Match"
+      ? Math.min(95, Math.max(85, raw))
+      : category === "Partial Match"
+        ? Math.min(84, Math.max(70, raw))
+        : Math.min(69, raw);
+  return { score, indicators: { asesmen, kinerja, riwayat, pendidikan } };
 }
 
 const g = globalThis as unknown as { __auraStore?: Store };

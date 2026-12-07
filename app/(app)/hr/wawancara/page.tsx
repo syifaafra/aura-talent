@@ -34,7 +34,7 @@ async function WawancaraPage({
       <>
         <PageHeader title="Penjadwalan wawancara" />
         <EmptyState title="Belum ada usulan yang perlu dijadwalkan">
-          Wawancara dijadwalkan untuk usulan yang sedang berjalan pada jenjang persetujuan.
+          Wawancara dijadwalkan untuk usulan yang sedang berjalan pada tahap persetujuan.
         </EmptyState>
       </>
     );

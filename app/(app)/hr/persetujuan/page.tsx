@@ -3,12 +3,12 @@ import { PageFallback } from "@/components/page-fallback";
 import Link from "next/link";
 import { Card, Pill, PageHeader, Stat, Table, Td, Th, cn, inputClass } from "@/components/ui";
 import { STAGE_LABEL, fmtDate, db, type Stage } from "@/lib/db";
-import { activeProposals, getEmployee, inApproval, isOverdue } from "@/lib/queries";
+import { activeProposals, getEmployee, inApproval, isOverdue, progressLabel } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 
 export const metadata = { title: "Status persetujuan · AURA Talent" };
 
-const FILTERS: Stage[] = ["draft", "vp", "svp", "direksi1", "direksi2", "direksi3", "dirut", "pihc", "ditolak"];
+const FILTERS: Stage[] = ["draft", "review", "dirut", "pihc", "ditolak"];
 
 async function PersetujuanList({
   searchParams,
@@ -34,7 +34,7 @@ async function PersetujuanList({
       />
       <div className="mb-6 grid gap-6 md:grid-cols-3">
         <Stat value={running.length} label="Usulan berjalan" />
-        <Stat value={running.filter(inApproval).length} label="Menunggu Approver" />
+        <Stat value={running.filter(inApproval).length} label="Dalam peninjauan / keputusan" />
         <Stat value={running.filter((p) => inApproval(p) && isOverdue(p)).length} label="Eskalasi SLA" danger={running.some((p) => inApproval(p) && isOverdue(p))} />
       </div>
 
@@ -47,10 +47,10 @@ async function PersetujuanList({
         </div>
         <div>
           <label htmlFor="jenjang" className="sr-only">
-            Jenjang
+            Tahap
           </label>
           <select id="jenjang" name="jenjang" defaultValue={stage} className={cn(inputClass, "py-3.5")}>
-            <option value="">Status: Semua jenjang</option>
+            <option value="">Status: Semua tahap</option>
             {FILTERS.map((s) => (
               <option key={s} value={s}>
                 {STAGE_LABEL[s]}
@@ -71,7 +71,8 @@ async function PersetujuanList({
               <Th>Jabatan tujuan</Th>
               <Th>Kandidat</Th>
               <Th>Pengajuan</Th>
-              <Th>Jenjang saat ini</Th>
+              <Th>Tahap saat ini</Th>
+              <Th>Progres</Th>
               <Th>Aksi</Th>
             </tr>
           </thead>
@@ -94,7 +95,13 @@ async function PersetujuanList({
                   <Td>{fmtDate(p.submittedAt)}</Td>
                   <Td className={cn(isOverdue(p) && inApproval(p) && "font-semibold text-danger")}>
                     {STAGE_LABEL[p.stage]}
-                    {inApproval(p) && isOverdue(p) ? " · terlambat" : ""}
+                  </Td>
+                  <Td>
+                    {p.stage === "review" || p.stage === "dirut" ? (
+                      <Pill tone={progressLabel(p).tone}>{progressLabel(p).text}</Pill>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
                   </Td>
                   <Td>
                     <Link href={`/hr/persetujuan/${p.id}`} className="font-semibold text-brand hover:underline">
@@ -106,7 +113,7 @@ async function PersetujuanList({
             })}
             {rows.length === 0 ? (
               <tr>
-                <Td colSpan={6} className="text-muted">
+                <Td colSpan={7} className="text-muted">
                   Tidak ada usulan yang cocok.
                 </Td>
               </tr>

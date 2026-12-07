@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { PageFallback } from "@/components/page-fallback";
 import Link from "next/link";
-import { Card, Notice, PageHeader, Stat, Table, Td, Th, cn, inputClass } from "@/components/ui";
-import { ROLE_LABEL, TODAY, fmtDate, fmtLong } from "@/lib/db";
-import { isOverdue, queueFor, slaText } from "@/lib/queries";
+import { Card, Notice, PageHeader, Pill, Stat, Table, Td, Th, cn, inputClass } from "@/components/ui";
+import { REVIEWERS, ROLE_LABEL, TODAY, fmtDate, fmtLong } from "@/lib/db";
+import { isOverdue, queueFor, reviewProgress, slaText } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 
 export const metadata = { title: "Menunggu keputusan · AURA Talent" };
@@ -36,21 +36,33 @@ async function AntreanPage({
         title={forPick ? "Usulan menunggu pemilihan" : notesStage ? "Usulan menunggu catatan" : "Usulan menunggu keputusan"}
         subtitle={
           forPick
-            ? `Antrean ${ROLE_LABEL[role]} · Pilih usulan untuk membandingkan kandidat yang telah diverifikasi.`
-            : `Antrean ${ROLE_LABEL[role]} · Hanya usulan pada jenjang dan kewenangan Anda`
+            ? `Antrean ${ROLE_LABEL[role]} · Usulan yang kelima catatan peninjaunya (VP SDM, SVP SDM, Direksi 1–3) sudah terkumpul.`
+            : notesStage
+              ? `Antrean ${ROLE_LABEL[role]} · Peninjauan paralel: usulan yang catatan Anda belum terkirim`
+              : `Antrean ${ROLE_LABEL[role]} · Hanya usulan pada tahap dan kewenangan Anda`
         }
       />
 
       {sp.disetujui === "1" ? (
         <Notice tone="ok" title={notesStage ? "Catatan tersimpan" : "Keputusan tersimpan"} className="mb-6">
-          Usulan diteruskan ke jenjang berikutnya.
+          Usulan diteruskan ke tahap berikutnya.
         </Notice>
       ) : null}
 
       <div className="mb-6 grid gap-6 md:grid-cols-3">
-        <Stat value={all.length} label={notesStage ? "Menunggu catatan" : "Menunggu keputusan"} />
-        <Stat value={late} label="Terlambat" danger={late > 0} />
-        <Stat value={all.length - late} label="Masih dalam batas waktu" />
+        {forPick ? (
+          <>
+            <Stat value={all.length} label="Usulan menunggu" />
+            <Stat value={all.reduce((n, p) => n + p.candidates.length, 0)} label="Total kandidat" />
+            <Stat value={all.filter((p) => p.held).length} label="Butuh penjadwalan wawancara" />
+          </>
+        ) : (
+          <>
+            <Stat value={all.length} label={notesStage ? "Menunggu catatan" : "Menunggu keputusan"} />
+            <Stat value={late} label="Terlambat" danger={late > 0} />
+            <Stat value={all.length - late} label="Masih dalam batas waktu" />
+          </>
+        )}
       </div>
 
       <form action="/approver/antrean" role="search" className="mb-6 grid gap-4 md:grid-cols-[1fr_18rem_auto]">
@@ -82,9 +94,9 @@ async function AntreanPage({
               <Th>No. usulan</Th>
               <Th>Jabatan</Th>
               <Th>Kandidat</Th>
-              <Th>Pengusul</Th>
+              {notesStage || forPick ? <Th>Catatan peninjau</Th> : <Th>Pengusul</Th>}
               <Th>Tanggal masuk</Th>
-              <Th>Sisa waktu</Th>
+              {forPick ? <Th>Status</Th> : <Th>Sisa waktu</Th>}
               <Th>Aksi</Th>
             </tr>
           </thead>
@@ -97,9 +109,21 @@ async function AntreanPage({
                 </Td>
                 <Td>{p.title}</Td>
                 <Td>{p.candidates.length} kandidat</Td>
-                <Td>HR</Td>
+                <Td>
+                  {notesStage || forPick ? (
+                    <Pill tone={forPick || reviewProgress(p).pending.length === 0 ? "ok" : "brand"}>
+                      {forPick ? REVIEWERS.length : reviewProgress(p).sent.length} / {REVIEWERS.length} terkumpul
+                    </Pill>
+                  ) : (
+                    "HR"
+                  )}
+                </Td>
                 <Td>{fmtDate(p.enteredAt)}</Td>
-                <Td className={cn(isOverdue(p) ? "font-semibold text-danger" : "font-medium")}>{slaText(p)}</Td>
+                {forPick ? (
+                  <Td>{p.held ? "Ditahan" : "Menunggu pemilihan"}</Td>
+                ) : (
+                  <Td className={cn(isOverdue(p) ? "font-semibold text-danger" : "font-medium")}>{slaText(p)}</Td>
+                )}
                 <Td>
                   <Link href={`/approver/usulan/${p.id}`} className="font-semibold text-brand hover:underline">
                     {role === "dirut" && p.selectedBadge ? "Tetapkan" : (ACTION[role] ?? "Tinjau")} →
@@ -110,14 +134,15 @@ async function AntreanPage({
             {rows.length === 0 ? (
               <tr>
                 <Td colSpan={7} className="text-muted">
-                  Tidak ada usulan yang menunggu keputusan.
+                  {notesStage ? "Tidak ada usulan yang menunggu catatan." : "Tidak ada usulan yang menunggu keputusan."}
                 </Td>
               </tr>
             ) : null}
           </tbody>
         </Table>
         <p className="mt-4 text-[1.1rem] text-muted">
-          Menampilkan {rows.length} usulan · {fmtLong(TODAY)}
+          Menampilkan {rows.length} usulan
+          {forPick ? " · Usulan yang masih dalam peninjauan paralel belum tampil di antrean ini." : ` · ${fmtLong(TODAY)}`}
         </p>
       </Card>
     </>

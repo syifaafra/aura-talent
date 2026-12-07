@@ -1,12 +1,14 @@
 import "server-only";
-import { STAGE_LABEL, db, fmtLong, type Proposal } from "./db";
+import { REVIEWERS, ROLE_LABEL, db, fmtDateTime, fmtLong, type Proposal, type RoleKey } from "./db";
 import {
   categoryFor,
   devAreas,
   getEmployee,
   getPosition,
+  isOverdue,
   mandatoryReqs,
   recommendationFor,
+  reviewSentAt,
 } from "./queries";
 
 /** Serializable profile of one candidate for the Approver screens (readiness score is allowed here). */
@@ -26,13 +28,21 @@ export interface CandidateView {
   education: string;
   performance: string[];
   interview: { status: string; schedule?: string; file?: string };
-  /** Notes from earlier stages (not including the viewer's own stage). */
-  priorNotes: Array<{ label: string; text: string }>;
+  /**
+   * Catatan peninjau paralel untuk kandidat ini, urut VP SDM → Direksi 3. `text` kosong berarti belum
+   * dikirim. Kosong seluruhnya bila peninjau yang melihat belum mengirim catatannya sendiri (isi terkunci).
+   */
+  reviewNotes: Array<{ label: string; text?: string; at?: string; own?: boolean; late?: boolean }>;
   ownNote: string;
+  /** Status kirim peninjau lain (tanpa isi); selalu tersedia untuk peninjau. */
+  reviewerStatus: Array<{ label: string; sent: boolean; at?: string; own: boolean; late: boolean }>;
   indicators?: { asesmen: number; kinerja: number; riwayat: number; pendidikan: number };
 }
 
-export function candidateViews(p: Proposal, ownStage?: string): CandidateView[] {
+/** `viewer`: peran yang melihat. Peninjau paralel baru melihat isi catatan lain setelah mengirim catatannya sendiri. */
+export function candidateViews(p: Proposal, viewer?: RoleKey): CandidateView[] {
+  const reviewerViewer = viewer !== undefined && (REVIEWERS as RoleKey[]).includes(viewer);
+  const unlocked = !reviewerViewer || Boolean(reviewSentAt(p, viewer as (typeof REVIEWERS)[number]));
   const position = getPosition(p.vacancyId);
   const interview = db().interviews.find((i) => i.proposalId === p.id);
   return p.candidates.flatMap((c) => {
@@ -65,10 +75,29 @@ export function candidateViews(p: Proposal, ownStage?: string): CandidateView[] 
           schedule: slot && interview ? `Dijadwalkan ${fmtLong(interview.date)} pukul ${slot.start} WIB` : undefined,
           file: e.interview.file,
         },
-        priorNotes: notes
-          .filter((n) => n.stage !== ownStage)
-          .map((n) => ({ label: STAGE_LABEL[n.stage], text: n.text })),
-        ownNote: notes.find((n) => n.stage === ownStage)?.text ?? "",
+        reviewNotes: unlocked
+          ? REVIEWERS.map((r) => {
+              const at = reviewSentAt(p, r);
+              return {
+                label: r === viewer ? `${ROLE_LABEL[r]} (Anda)` : ROLE_LABEL[r],
+                text: at ? notes.find((n) => n.by === r)?.text : undefined,
+                at: at ? fmtDateTime(at) : undefined,
+                own: r === viewer,
+                late: !at && p.stage === "review" && isOverdue(p),
+              };
+            }).sort((a, b) => Number(Boolean(b.own)) - Number(Boolean(a.own)) || Number(Boolean(b.at)) - Number(Boolean(a.at)))
+          : [],
+        reviewerStatus: REVIEWERS.map((r) => {
+          const at = reviewSentAt(p, r);
+          return {
+            label: r === viewer ? `${ROLE_LABEL[r]} (Anda)` : ROLE_LABEL[r],
+            sent: Boolean(at),
+            at: at ? fmtDateTime(at) : undefined,
+            own: r === viewer,
+            late: !at && p.stage === "review" && isOverdue(p),
+          };
+        }),
+        ownNote: viewer ? (notes.find((n) => n.by === viewer)?.text ?? "") : "",
         indicators: rec?.indicators,
       },
     ];

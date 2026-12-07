@@ -11,23 +11,32 @@ import {
   requestInterview,
 } from "@/lib/actions";
 import {
+  ROLE_LABEL,
   STAGE_LABEL,
   fmtDate,
+  fmtDateTime,
+  isReviewer,
   type Proposal,
-  type Stage,
+  type ReviewerRole,
 } from "@/lib/db";
 import {
   categoryFor,
   checklist,
+  deadlineOf,
   documentsComplete,
   getEmployee,
   getProposal,
+  isOverdue,
   pendingDocuments,
   recommendationFor,
+  reviewProgress,
+  reviewSentAt,
+  slaText,
 } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 import { candidateViews } from "@/lib/candidate-view";
 import { CandidatePicker } from "./candidate-picker";
+import { ReadOnlyReview } from "./read-only-review";
 import { ReviewForm } from "./review-form";
 
 export const metadata = { title: "Detail usulan dan catatan · AURA Talent" };
@@ -37,7 +46,7 @@ function candidateInfo(p: Proposal, badge: string) {
   const rec = recommendationFor(p.vacancyId, badge);
   const notes = p.notes
     .filter((n) => n.badge === badge)
-    .map((n) => ({ label: STAGE_LABEL[n.stage], text: n.text, stage: n.stage }));
+    .map((n) => ({ label: ROLE_LABEL[n.by], text: n.text, by: n.by }));
   return { e, rec, notes };
 }
 
@@ -70,11 +79,28 @@ function CandidateRow({
   );
 }
 
-function Header({ p, role }: { p: Proposal; role: string }) {
+function Header({ p, role, readOnly }: { p: Proposal; role: string; readOnly?: boolean }) {
+  const reviewer = isReviewer(role);
+  const late = reviewer && p.stage === "review" && !readOnly && isOverdue(p);
   return (
     <PageHeader
       title={role === "dirut" ? "Penetapan calon promosi" : role === "pihc" ? "Persetujuan akhir PIHC" : "Detail usulan dan catatan"}
-      subtitle={`${p.id} · ${p.title} · Pengusul HR · ${p.candidates.length} kandidat`}
+      badge={readOnly ? "Mode baca saja" : undefined}
+      subtitle={
+        <>
+          {p.id} · {p.title} · Pengusul HR ·{" "}
+          {reviewer && p.stage === "review"
+            ? `Tahap: ${STAGE_LABEL.review} (Anda: ${ROLE_LABEL[role as ReviewerRole]}) · `
+            : ""}
+          {p.candidates.length} kandidat
+          {late ? (
+            <>
+              {" · "}
+              <span className="font-semibold text-danger">{slaText(p)}</span>
+            </>
+          ) : null}
+        </>
+      }
       back={
         <Link href="/approver/antrean" className="hover:underline">
           ← Daftar usulan
@@ -90,8 +116,30 @@ async function UsulanDetail({ params }: { params: Promise<{ id: string }> }) {
   const p = getProposal(id);
   if (!p || p.stage === "draft") notFound();
 
-  const mine = p.stage === (role as Stage);
+  const reviewer = isReviewer(role);
+  const sentAt = reviewer ? reviewSentAt(p, role) : undefined;
+  const mine = reviewer ? p.stage === "review" && !sentAt : p.stage === role;
   const hidden = <input type="hidden" name="proposalId" value={p.id} />;
+
+  /* -------- Peninjau paralel yang sudah mengirim catatan: mode baca saja (UC-07 langkah 6, A-9) -------- */
+  if (reviewer && p.stage === "review" && sentAt) {
+    const { pending, sent, total } = reviewProgress(p);
+    return (
+      <>
+        <Header p={p} role={role} readOnly />
+        <ReadOnlyReview
+          sentAt={fmtDateTime(sentAt)}
+          waiting={pending.length}
+          waitingNames={pending.map((r) => ROLE_LABEL[r]).join(", ")}
+          sentCount={sent.length}
+          total={total}
+          deadline={fmtDate(deadlineOf(p))}
+          progress={candidateViews(p, role)[0]?.reviewerStatus ?? []}
+          candidates={candidateViews(p, role)}
+        />
+      </>
+    );
+  }
 
   /* ------------------------ Not on this approver's stage ------------------------ */
   if (!mine) {
@@ -154,7 +202,7 @@ async function UsulanDetail({ params }: { params: Promise<{ id: string }> }) {
         <>
           <PageHeader
             title="Pilih kandidat untuk promosi"
-            subtitle={`${p.id} · ${p.title} · ${p.candidates.length} kandidat`}
+            subtitle={`${p.id} · ${p.title} · ${p.candidates.length} kandidat · Tahap Anda: Direktur Utama`}
             back={
               <Link href="/approver/antrean" className="hover:underline">
                 ← Daftar usulan
@@ -172,6 +220,13 @@ async function UsulanDetail({ params }: { params: Promise<{ id: string }> }) {
             }
           />
           {heldNotice}
+          <Notice tone="ok" className="mb-6">
+            Kelima catatan peninjau (VP SDM, SVP SDM, Direksi 1–3) sudah terkumpul pada{" "}
+            {fmtDateTime(
+              [...p.log].reverse().find((l) => l.action === "Catatan dikirim")?.at ?? `${p.enteredAt}T09:00`,
+            )}
+            . Pilih dan tetapkan satu calon untuk diteruskan ke PIHC.
+          </Notice>
           <CandidatePicker proposalId={p.id} candidates={candidateViews(p, "dirut")} held={p.held} />
         </>
       );
@@ -215,11 +270,11 @@ async function UsulanDetail({ params }: { params: Promise<{ id: string }> }) {
             <ul className="space-y-5">
               {(["direksi1", "direksi2", "direksi3"] as const).map((s) => {
                 const l = p.log.find((x) => x.stage === s);
-                const note = p.notes.find((n) => n.stage === s && n.badge === selected.e.badge);
+                const note = p.notes.find((n) => n.by === s && n.badge === selected.e.badge);
                 return (
                   <li key={s}>
                     <p className={`text-[1.3rem] font-semibold ${l ? "text-ok" : "text-muted"}`}>
-                      {STAGE_LABEL[s]} · {l ? "Catatan diberikan" : "Menunggu"}
+                      {ROLE_LABEL[s]} · {l ? "Catatan diberikan" : "Menunggu"}
                     </p>
                     <p className="text-[1.1rem] text-muted">{note ? note.text : (l?.note ?? "")}</p>
                   </li>

@@ -4,13 +4,13 @@ import Link from "next/link";
 import { useActionState, useState, type FormEvent } from "react";
 import { FormMessage, SubmitButton } from "@/components/forms";
 import { Notice, Pill, buttonClass } from "@/components/ui";
-import { approveForward } from "@/lib/actions";
+import { submitReview } from "@/lib/actions";
 import type { FormState } from "@/lib/form";
 import { CandidateCard, CandidatePanel, CompareModal, type CandidateView } from "./candidate-panel";
 
-/** VP SDM, SVP SDM, Direksi 1–3: write a note for every candidate, then send all notes at once. */
+/** VP SDM, SVP SDM, Direksi 1–3 (peninjauan paralel): write a note for every candidate, then send all notes at once. */
 export function ReviewForm({ proposalId, candidates }: { proposalId: string; candidates: CandidateView[] }) {
-  const [state, action] = useActionState<FormState, FormData>(approveForward, {});
+  const [state, action] = useActionState<FormState, FormData>(submitReview, {});
   const [notes, setNotes] = useState<Record<string, string>>(() =>
     Object.fromEntries(candidates.map((c) => [c.badge, c.ownNote])),
   );
@@ -41,8 +41,8 @@ export function ReviewForm({ proposalId, candidates }: { proposalId: string; can
       ))}
 
       <Notice className="mb-6">
-        Catatan Anda akan dibaca tahap berikutnya dan menjadi bahan pertimbangan Direktur Utama. Semua kandidat tetap
-        diteruskan.
+        Catatan Anda menjadi bahan pertimbangan Direktur Utama dan PIHC; catatan peninjau lain tampil setelah Anda
+        mengirim catatan. Semua kandidat tetap diteruskan.
       </Notice>
 
       <div className="grid gap-6 xl:grid-cols-[22rem_1fr]">

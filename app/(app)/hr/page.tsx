@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { Card, PageHeader, Stat, Table, Td, Th, Notice } from "@/components/ui";
+import { Card, PageHeader, Pill, Stat, Table, Td, Th, Notice } from "@/components/ui";
 import { STAGE_LABEL, db, fmtDate } from "@/lib/db";
 import { PREDICTION } from "@/lib/predictions";
-import { activeProposals, inApproval, isOverdue } from "@/lib/queries";
+import { activeProposals, inApproval, isOverdue, progressLabel } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 
 export const metadata = { title: "Dashboard HR · AURA Talent" };
@@ -10,9 +10,9 @@ export const metadata = { title: "Dashboard HR · AURA Talent" };
 export default async function HrDasbor() {
   await requireRole("hr");
   const running = activeProposals();
-  const waiting = running.filter(inApproval);
+  const waiting = running.filter((p) => p.stage === "review");
   const overdue = running.filter((p) => inApproval(p) && isOverdue(p));
-  const needInterview = waiting.find(
+  const needInterview = running.filter(inApproval).find(
     (p) => !db().interviews.some((i) => i.proposalId === p.id),
   );
 
@@ -26,12 +26,8 @@ export default async function HrDasbor() {
           value={PREDICTION.total}
           note={`${PREDICTION.within6} dalam ≤6 bulan · ${PREDICTION.within12} dalam 6–12 bulan`}
         />
-        <Stat label="Usulan berjalan" value={running.length} note="Pantau seluruh jenjang persetujuan" />
-        <Stat
-          label="Usulan menunggu keputusan"
-          value={waiting.length}
-          note="Persetujuan berjenjang hingga PIHC"
-        />
+        <Stat label="Usulan berjalan" value={running.length} note="Pantau seluruh tahap persetujuan" />
+        <Stat label="Dalam peninjauan paralel" value={waiting.length} note="VP SDM, SVP SDM, Direksi 1–3" />
         <Stat
           label="Eskalasi SLA"
           value={overdue.length}
@@ -74,7 +70,8 @@ export default async function HrDasbor() {
               <Th>No. usulan</Th>
               <Th>Usulan jabatan</Th>
               <Th>Tanggal pengajuan</Th>
-              <Th>Jenjang saat ini</Th>
+              <Th>Tahap saat ini</Th>
+              <Th>Progres</Th>
               <Th>Tindak lanjut</Th>
             </tr>
           </thead>
@@ -85,6 +82,9 @@ export default async function HrDasbor() {
                 <Td>{p.title}</Td>
                 <Td>{fmtDate(p.submittedAt)}</Td>
                 <Td>{STAGE_LABEL[p.stage]}</Td>
+                <Td>
+                  <Pill tone={progressLabel(p).tone}>{progressLabel(p).text}</Pill>
+                </Td>
                 <Td>
                   <Link href={`/hr/persetujuan/${p.id}`} className="font-semibold text-brand hover:underline">
                     Lihat rincian

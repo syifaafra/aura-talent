@@ -2,7 +2,7 @@
 
 **Sistem Prediksi Kesiapan dan Suksesi Talenta** for PT Pupuk Sriwidjaja Palembang, implemented from the
 Figma design file. It covers the promotion pipeline end to end: employee readiness and requirements, HR
-recommendation and nomination, tiered approval (VP → SVP → Direksi 1/2/3 → Direktur Utama → PIHC), interview
+recommendation and nomination, parallel review (VP SDM, SVP SDM, Direksi 1–3 write notes at the same time → Direktur Utama → PIHC), interview
 scheduling, and notifications.
 
 The UI is in Indonesian. The backend is **in-memory only** (no database), so all data resets when the server
@@ -38,7 +38,7 @@ npx tsc --noEmit   # type-check
 All accounts use the password **`password`**. They are also listed under "Akun demo" on the login page.
 
 Accounts are grouped by role. **Scenario / stage** says where that user sits in the seed data and what is worth testing.
-Proposal stages follow `draft → VP SDM → SVP SDM → Direksi 1 → Direksi 2 → Direksi 3 → Direktur Utama → PIHC → Selesai`
+Proposal stages follow `draft → Peninjauan paralel (VP SDM, SVP SDM, Direksi 1–3) → Direktur Utama (starts once all 5 notes are in) → PIHC → Selesai`
 (or `Ditolak PIHC`); the full proposal list is under [Seed data scenarios](#seed-data-scenarios).
 
 #### Karyawan

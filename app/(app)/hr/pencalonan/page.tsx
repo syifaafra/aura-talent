@@ -8,9 +8,13 @@ import {
   mandatoryScore,
   categoryFor,
   getEmployee,
+  devAreas,
   isCategoryDeterminable,
+  isQualifiedMatch,
   matchesFor,
+  partialMatchAllowed,
   proposalForVacancy,
+  recommendationFor,
 } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 import { ProposalForm, type PoolItem } from "./proposal-form";
@@ -22,7 +26,7 @@ async function PencalonanHr({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireRole("hr");
+  const { user } = await requireRole("hr");
   const sp = await searchParams;
   const store = db();
 
@@ -44,7 +48,7 @@ async function PencalonanHr({
   const header = (
     <PageHeader
       title={`Susun usulan promosi: ${position.title}`}
-      subtitle="Periksa kandidat, tambahkan bila perlu, tulis keterangan, lalu kirim ke VP SDM."
+      subtitle="Periksa kandidat, tambahkan bila perlu, tulis keterangan, lalu kirim ke peninjau."
       back={
         <Link href="/hr/rekomendasi" className="hover:underline">
           ← Rekomendasi kandidat
@@ -72,7 +76,7 @@ async function PencalonanHr({
         {header}
         {banner}
         <Notice title={`Usulan ${proposal.id} sudah dikirim`} className="mb-6">
-          {proposal.candidates.length} kandidat dikirim ke VP SDM pada {fmtLong(proposal.submittedAt)}. Pencalonan baru untuk jabatan ini tidak dapat dibuat.{" "}
+          {proposal.candidates.length} kandidat dikirim ke VP SDM, SVP SDM, dan Direksi 1–3 pada {fmtLong(proposal.submittedAt)}. Pencalonan baru untuk jabatan ini tidak dapat dibuat.{" "}
           <Link href={`/hr/persetujuan/${proposal.id}`} className="font-semibold underline">
             Lihat status persetujuan
           </Link>
@@ -99,6 +103,8 @@ async function PencalonanHr({
   const recs = store.recommendations[position.id] ?? [];
   const pool: PoolItem[] = store.employees
     .filter(isCategoryDeterminable)
+    // HR does not put themselves forward (conflict of interest).
+    .filter((e) => e.badge !== user.badge)
     .map((e) => {
       // A nomination already rejected by the atasan no longer counts as submitted.
       const nomination = activeNomination(e.badge, position.id);
@@ -108,7 +114,7 @@ async function PencalonanHr({
         badge: e.badge,
         name: e.name,
         position: e.position,
-        score: rec?.score,
+        score: recommendationFor(position.id, e.badge)?.score,
         category:
           rec || matchesFor(e).some((m) => m.position.id === position.id) ? categoryFor(position.id, e.badge) : "Talenta",
         source: nomination?.source ?? (rec ? "HR (Rekomendasi)" : "HR (Daftar Talenta)"),
@@ -121,6 +127,8 @@ async function PencalonanHr({
         recommended: Boolean(rec),
         reqMet: met,
         reqTotal: total,
+        qualified: isQualifiedMatch(position.id, e.badge),
+        devAreas: devAreas(position),
       };
     });
   const nominated = store.nominations
@@ -141,6 +149,10 @@ async function PencalonanHr({
         pool={pool}
         initial={initial}
         initialNote={proposal?.hrNote ?? ""}
+        initialAlt={Object.fromEntries(
+          (proposal?.candidates ?? []).flatMap((c) => (c.alternative ? [[c.badge, c.alternative]] : [])),
+        )}
+        partialAllowed={partialMatchAllowed(position.id)}
       />
     </>
   );

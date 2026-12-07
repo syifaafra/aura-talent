@@ -28,17 +28,24 @@ export function PageHeader({
   subtitle,
   back,
   action,
+  badge,
 }: {
   title: string;
   subtitle?: ReactNode;
   back?: ReactNode;
   action?: ReactNode;
+  badge?: string;
 }) {
   return (
     <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
         {back ? <div className="mb-1 text-sm font-medium text-brand">{back}</div> : null}
-        <h1 className="text-[2.15rem] font-semibold leading-tight text-ink">{title}</h1>
+        <h1 className="text-[2.15rem] font-semibold leading-tight text-ink">
+          {title}
+          {badge ? (
+            <span className="ml-3 rounded-md bg-canvas px-3 py-1 align-middle text-base font-semibold text-ink">{badge}</span>
+          ) : null}
+        </h1>
         {subtitle ? <p className="mt-2 text-[1.2rem] text-muted">{subtitle}</p> : null}
       </div>
       {action}

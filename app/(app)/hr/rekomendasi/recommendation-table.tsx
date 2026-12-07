@@ -21,6 +21,8 @@ export interface RecRow {
   gap: string;
   reqMet: number;
   reqTotal: number;
+  /** FR-29: Partial Match tidak dapat dipilih karena kandidat Match yang memenuhi syarat sudah cukup. */
+  blocked?: boolean;
 }
 
 const catTone = (c: string) => (c === "Match" ? "ok" : c === "Partial Match" ? "warn" : "danger");
@@ -73,6 +75,8 @@ export function RecommendationTable({
   const active = rows.find((r) => r.badge === detail) ?? rows[0];
 
   const toggle = (b: string) => setPicked((p) => (p.includes(b) ? p.filter((x) => x !== b) : [...p, b]));
+  const anyBlocked = rows.some((r) => r.blocked);
+  const matchCount = rows.filter((r) => r.category === "Match").length;
 
   const compose = () => {
     if (picked.length < MIN_CANDIDATES)
@@ -118,12 +122,13 @@ export function RecommendationTable({
                       <input
                         type="checkbox"
                         checked={picked.includes(r.badge)}
+                        disabled={r.blocked}
                         onChange={() => {
                           toggle(r.badge);
                           setMessage("");
                         }}
                         aria-label={`Pilih ${r.name} untuk usulan`}
-                        className="h-5 w-5 accent-brand"
+                        className="h-5 w-5 accent-brand disabled:cursor-not-allowed disabled:opacity-40"
                       />
                     </td>
                   )}
@@ -138,7 +143,13 @@ export function RecommendationTable({
                   </td>
                   <td className="px-4 py-4 align-middle text-[1.1rem]">{changeText(r)}</td>
                   <td className="px-4 py-4 align-middle">
-                    {r.nominated ? <Pill tone="brand">{r.nominated}</Pill> : <span className="text-muted">—</span>}
+                    {r.blocked ? (
+                      <span className="text-base font-medium text-warn">Hanya alternatif bila Match &lt; 2</span>
+                    ) : r.nominated ? (
+                      <Pill tone="brand">{r.nominated}</Pill>
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
                   </td>
                 </tr>
               );
@@ -147,7 +158,10 @@ export function RecommendationTable({
         </Table>
       </Card>
       <p className="text-base text-muted">
-        Semua kandidat sudah memenuhi syarat wajib. Perubahan peringkat dibandingkan versi sebelumnya ({versionDate}).
+        Semua kandidat sudah memenuhi syarat wajib.{" "}
+        {anyBlocked
+          ? `Sudah ada ${matchCount} kandidat Match yang memenuhi syarat, sehingga kandidat Partial Match tidak dapat dipilih. `
+          : `Perubahan peringkat dibandingkan versi sebelumnya (${versionDate}). `}
         Klik baris untuk melihat rincian.
       </p>
 

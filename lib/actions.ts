@@ -4,21 +4,24 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   GROUP_HOME,
+  REVIEWERS,
   ROLE_LABEL,
   STAGE_LABEL,
   TODAY,
   APPROVAL_STAGES,
   db,
+  isReviewer,
   roleGroup,
   type Grade,
   type HealthStatus,
   type Proposal,
+  type ReviewerRole,
   type RoleKey,
-  type Stage,
 } from "./db";
 import {
   MAX_CANDIDATES,
   MAX_FILE_BYTES,
+  MIN_ALTERNATIVE_JUSTIFICATION,
   MIN_CANDIDATES,
   MIN_JUSTIFICATION,
   type FormState,
@@ -27,14 +30,20 @@ import {
 } from "./form";
 import {
   activeNomination,
+  categoryFor,
   documentsComplete,
   getEmployee,
   getPosition,
   getProposal,
   isCategoryDeterminable,
   nominationBlock,
+  partialMatchAllowed,
   proposalForVacancy,
   pushNotif,
+  qualifiedMatchCount,
+  reviewProgress,
+  reviewSentAt,
+  slaText,
 } from "./queries";
 import { assertRole, clearSession, readSession, writeSession } from "./session";
 
@@ -307,13 +316,15 @@ function nextProposalId() {
 }
 
 export async function submitProposal(_: FormState, fd: FormData): Promise<FormState> {
-  await assertRole("hr");
+  const ctx = await assertRole("hr");
   const vacancyId = str(fd, "vacancyId");
   const mode = str(fd, "mode") === "save" ? "save" : "send";
   const note = str(fd, "note");
   const badges = [...new Set(fd.getAll("badge").map(String))];
   const position = getPosition(vacancyId);
   if (!position) return { error: "Jabatan tujuan tidak ditemukan." };
+  if (ctx.user.badge && badges.includes(ctx.user.badge))
+    return { error: "HR tidak dapat mengusulkan dirinya sendiri. Keluarkan nama Anda dari daftar kandidat." };
   const existing = proposalForVacancy(vacancyId);
   if (existing && existing.stage !== "draft")
     return { error: `Usulan ${existing.id} sudah dikirim untuk jabatan ini.` };
@@ -321,6 +332,26 @@ export async function submitProposal(_: FormState, fd: FormData): Promise<FormSt
   for (const b of badges) {
     const e = getEmployee(b);
     if (!e || !isCategoryDeterminable(e)) return { error: "Kandidat belum memenuhi syarat wajib." };
+  }
+
+  // FR-29: Less Match never; Partial Match only as an alternative with a written justification.
+  const partial = badges.filter((b) => categoryFor(vacancyId, b) === "Partial Match");
+  if (badges.some((b) => categoryFor(vacancyId, b) === "Less Match"))
+    return { error: "Kandidat Less Match tidak dapat diusulkan." };
+  if (partial.length > 0 && !partialMatchAllowed(vacancyId))
+    return {
+      error:
+        "Kandidat Partial Match hanya dapat diusulkan sebagai alternatif bila kandidat Match yang memenuhi syarat kurang dari dua.",
+    };
+  if (mode === "send") {
+    for (const b of partial) {
+      if (str(fd, `alt-${b}`).length < MIN_ALTERNATIVE_JUSTIFICATION)
+        return {
+          error: `Justifikasi alternatif untuk ${getEmployee(b)?.name ?? b} minimal ${MIN_ALTERNATIVE_JUSTIFICATION} karakter.`,
+        };
+    }
+    if (partial.length > 0 && qualifiedMatchCount(vacancyId, badges) >= 2)
+      return { error: "Kandidat Match sudah mencukupi; kandidat Partial Match tidak diperlukan." };
   }
   if (mode === "send") {
     if (badges.length < MIN_CANDIDATES || badges.length > MAX_CANDIDATES)
@@ -334,6 +365,9 @@ export async function submitProposal(_: FormState, fd: FormData): Promise<FormSt
   const candidates = badges.map((badge) => {
     const nom = activeNomination(badge, vacancyId);
     const recommended = db().recommendations[vacancyId]?.some((r) => r.badge === badge);
+    const alternative = partial.includes(badge) ? str(fd, `alt-${badge}`) : "";
+    if (alternative)
+      return { badge, source: "HR (Alternatif Partial Match)" as const, alternative };
     return {
       badge,
       source: nom?.source ?? (recommended ? ("HR (Rekomendasi)" as const) : ("HR (Daftar Talenta)" as const)),
@@ -367,7 +401,8 @@ export async function submitProposal(_: FormState, fd: FormData): Promise<FormSt
     return { ok: `Draf usulan ${proposal.id} tersimpan.` };
   }
 
-  proposal.stage = "vp";
+  // Peninjauan paralel: VP SDM, SVP SDM, dan Direksi 1–3 menerima usulan sekaligus.
+  proposal.stage = "review";
   proposal.submittedAt = TODAY;
   proposal.enteredAt = TODAY;
   proposal.log.push({
@@ -377,14 +412,15 @@ export async function submitProposal(_: FormState, fd: FormData): Promise<FormSt
     note: `${candidates.length} kandidat`,
   });
   position.open = false;
-  pushNotif({
-    role: "vp",
-    kind: "Usulan baru",
-    title: `${proposal.id} · ${proposal.title}`,
-    body: "Menunggu catatan VP SDM.",
-    at: `${TODAY}T09:00`,
-    proposalId: proposal.id,
-  });
+  for (const reviewer of REVIEWERS)
+    pushNotif({
+      role: reviewer,
+      kind: "Usulan baru",
+      title: `${proposal.id} · ${proposal.title}`,
+      body: "Peninjauan paralel · tulis catatan Anda untuk setiap kandidat.",
+      at: `${TODAY}T09:00`,
+      proposalId: proposal.id,
+    });
   refresh();
   redirect(`/hr/persetujuan/${proposal.id}`);
 }
@@ -433,18 +469,34 @@ export async function scheduleInterview(_: FormState, fd: FormData): Promise<For
   return { ok: "Jadwal tersimpan dan undangan terkirim kepada kandidat dan pewawancara." };
 }
 
+/** HR reminds the reviewers who are still late (or, outside overdue, all who have not sent a note). */
 export async function sendReminder(fd: FormData) {
   await assertRole("hr");
   const p = getProposal(str(fd, "proposalId"));
   if (!p || !APPROVAL_STAGES.includes(p.stage)) return;
-  pushNotif({
-    role: p.stage as RoleKey,
-    kind: "Pengingat persetujuan",
-    title: `${p.id} · ${p.title}`,
-    body: `HR mengingatkan keputusan ${STAGE_LABEL[p.stage]}.`,
-    at: `${TODAY}T11:00`,
-    proposalId: p.id,
-  });
+
+  if (p.stage === "review") {
+    const { pending, sent } = reviewProgress(p);
+    const others = sent.map((r) => ROLE_LABEL[r]).join(", ");
+    for (const reviewer of pending)
+      pushNotif({
+        role: reviewer,
+        kind: "Pengingat persetujuan",
+        title: `${p.id} · ${p.title}`,
+        body: `${slaText(p)}: catatan ${ROLE_LABEL[reviewer]} belum dikirim.${others ? ` ${others} sudah mengirim catatan;` : ""} Direktur Utama menunggu catatan Anda.`,
+        at: `${TODAY}T11:00`,
+        proposalId: p.id,
+      });
+  } else {
+    pushNotif({
+      role: p.stage as RoleKey,
+      kind: "Pengingat persetujuan",
+      title: `${p.id} · ${p.title}`,
+      body: `HR mengingatkan keputusan ${STAGE_LABEL[p.stage]}.`,
+      at: `${TODAY}T11:00`,
+      proposalId: p.id,
+    });
+  }
   refresh();
 }
 
@@ -452,7 +504,7 @@ export async function sendReminder(fd: FormData) {
 
 function advance(p: ReturnType<typeof getProposal> & object, action: string, note?: string) {
   const idx = APPROVAL_STAGES.indexOf(p.stage);
-  p.log.push({ at: `${TODAY}T12:00`, stage: p.stage, action, note });
+  p.log.push({ at: `${TODAY}T12:00`, stage: p.stage as RoleKey, action, note });
   const next = APPROVAL_STAGES[idx + 1];
   if (!next) {
     p.stage = "selesai";
@@ -473,30 +525,58 @@ function advance(p: ReturnType<typeof getProposal> & object, action: string, not
 function loadForApprover(fd: FormData, role: RoleKey) {
   const p = getProposal(str(fd, "proposalId"));
   if (!p) return { error: "Usulan tidak ditemukan." as const };
-  if (p.stage !== (role as Stage)) return { error: "Usulan tidak berada pada tahap Anda." as const };
+  if (isReviewer(role)) {
+    if (p.stage !== "review") return { error: "Usulan tidak lagi berada pada peninjauan paralel." as const };
+    return { p };
+  }
+  if (p.stage !== role) return { error: "Usulan tidak berada pada tahap Anda." as const };
   return { p };
 }
 
-function saveNotes(p: NonNullable<ReturnType<typeof getProposal>>, stage: Stage, fd: FormData) {
-  p.notes = p.notes.filter((n) => n.stage !== stage);
+function saveNotes(p: NonNullable<ReturnType<typeof getProposal>>, by: RoleKey, fd: FormData) {
+  p.notes = p.notes.filter((n) => n.by !== by);
   for (const c of p.candidates) {
     const text = str(fd, `note-${c.badge}`);
-    if (text) p.notes.push({ stage, badge: c.badge, text });
+    if (text) p.notes.push({ by, badge: c.badge, text });
   }
 }
 
-/** VP SDM, SVP SDM, and Direksi 1–3 forward the full list of candidates with their notes. */
-export async function approveForward(_: FormState, fd: FormData): Promise<FormState> {
+/**
+ * VP SDM, SVP SDM, dan Direksi 1–3 meninjau paralel: masing-masing menulis catatan untuk setiap kandidat
+ * dan mengirimnya sekali (tidak dapat diubah). Setelah kelima catatan terkumpul usulan masuk ke Direktur Utama.
+ */
+export async function submitReview(_: FormState, fd: FormData): Promise<FormState> {
   const ctx = await assertRole("vp", "svp", "direksi1", "direksi2", "direksi3");
   const r = loadForApprover(fd, ctx.role);
   if ("error" in r) return { error: r.error };
+  const reviewer = ctx.role as ReviewerRole;
+  if (reviewSentAt(r.p, reviewer)) return { error: "Catatan Anda sudah terkirim dan tidak dapat diubah." };
   const missing = r.p.candidates.find((c) => !str(fd, `note-${c.badge}`));
   if (missing)
     return { error: `Catatan untuk ${getEmployee(missing.badge)?.name ?? missing.badge} belum diisi.` };
-  saveNotes(r.p, r.p.stage, fd);
-  advance(r.p, "Catatan dikirim", "Seluruh kandidat diteruskan");
+  saveNotes(r.p, reviewer, fd);
+  r.p.log.push({
+    at: `${TODAY}T12:00`,
+    stage: reviewer,
+    action: "Catatan dikirim",
+    note: "Seluruh kandidat diteruskan",
+  });
+
+  // Direktur Utama starts automatically once all five notes are in.
+  if (reviewProgress(r.p).pending.length === 0) {
+    r.p.stage = "dirut";
+    r.p.enteredAt = TODAY;
+    pushNotif({
+      role: "dirut",
+      kind: "Usulan baru",
+      title: `${r.p.id} · ${r.p.title}`,
+      body: "Kelima catatan peninjau sudah terkumpul. Menunggu pemilihan dan penetapan calon.",
+      at: `${TODAY}T12:00`,
+      proposalId: r.p.id,
+    });
+  }
   refresh();
-  redirect("/approver/antrean?disetujui=1");
+  redirect(`/approver/usulan/${r.p.id}?terkirim=1`);
 }
 
 /** Direktur Utama compares the candidates and chooses exactly one; the proposal stays at Dirut for designation. */
@@ -508,8 +588,8 @@ export async function selectCandidate(_: FormState, fd: FormData): Promise<FormS
   const badge = str(fd, "badge");
   if (!r.p.candidates.some((c) => c.badge === badge)) return { error: "Pilih satu kandidat terlebih dahulu." };
   const text = str(fd, "note");
-  r.p.notes = r.p.notes.filter((n) => n.stage !== "dirut");
-  if (text) r.p.notes.push({ stage: "dirut", badge, text });
+  r.p.notes = r.p.notes.filter((n) => n.by !== "dirut");
+  if (text) r.p.notes.push({ by: "dirut", badge, text });
   r.p.selectedBadge = badge;
   r.p.designatedBadge = badge;
   advance(r.p, "Calon ditetapkan", getEmployee(badge)?.name);

@@ -2,13 +2,13 @@ import { Suspense } from "react";
 import { PageFallback } from "@/components/page-fallback";
 import Link from "next/link";
 import { Card, EmptyState, PageHeader, Table, Td, Th, cn, inputClass } from "@/components/ui";
-import { STAGE_LABEL, db, fmtDateTime, type Stage } from "@/lib/db";
+import { ROLE_LABEL, STAGE_LABEL, db, fmtDateTime, type RoleKey } from "@/lib/db";
 import { getEmployee } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 
 export const metadata = { title: "Riwayat persetujuan · AURA Talent" };
 
-const STAGES: Stage[] = ["vp", "svp", "direksi1", "direksi2", "direksi3", "dirut", "pihc"];
+const STAGES: RoleKey[] = ["vp", "svp", "direksi1", "direksi2", "direksi3", "dirut", "pihc"];
 
 async function RiwayatPage({
   searchParams,
@@ -46,7 +46,7 @@ async function RiwayatPage({
           </h2>
           <p className="mt-2 text-[1.25rem] text-muted">
             {chosenName ? `Pilihan Direktur Utama: ${chosenName} · ` : ""}
-            {latest.stage === "selesai" || latest.stage === "ditolak" ? "Status" : "Tahap berikutnya"}: {STAGE_LABEL[latest.stage]}
+            {latest.stage === "selesai" || latest.stage === "ditolak" ? "Status" : "Tahap saat ini"}: {STAGE_LABEL[latest.stage]}
           </p>
         </Card>
       ) : null}
@@ -66,7 +66,7 @@ async function RiwayatPage({
             <option value="">Semua jenjang</option>
             {STAGES.map((s) => (
               <option key={s} value={s}>
-                {STAGE_LABEL[s]}
+                {ROLE_LABEL[s]}
               </option>
             ))}
           </select>
@@ -100,7 +100,7 @@ async function RiwayatPage({
                   <Td>
                     {p.id}
                     <br />
-                    {STAGE_LABEL[l.stage as Stage]}
+                    {ROLE_LABEL[l.stage as RoleKey]}
                   </Td>
                   <Td>{p.candidates.length} kandidat</Td>
                   <Td className="font-semibold text-ok">{l.action}</Td>

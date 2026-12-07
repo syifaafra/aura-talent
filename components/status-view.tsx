@@ -17,6 +17,7 @@ function progressText(r: StatusRow) {
   if (r.rejected) return "Tidak diteruskan";
   if (r.stage === "selesai" || r.stage === "ditolak") return "Selesai";
   if (r.stage === "hr") return r.awaitingSupervisor ? "Menunggu tanggapan atasan" : `Tahap 1 dari ${STEP_TOTAL}`;
+  if (r.stage === "review") return "Dalam peninjauan";
   return `Tahap ${stepNumber(r.stage)} dari ${STEP_TOTAL}`;
 }
 
@@ -37,6 +38,7 @@ export function StatusView({
   const finished = (r: StatusRow) => r.stage === "selesai" || r.stage === "ditolak";
   const running = rows.filter((r) => !finished(r) && !r.rejected).length;
   const done = rows.filter(finished).length;
+  const waiting = rows.filter((r) => r.proposal && ["review", "dirut", "pihc"].includes(r.stage)).length;
   const selected = rows.find((r) => r.key === selectedKey) ?? rows[0];
 
   return (
@@ -47,9 +49,10 @@ export function StatusView({
         </Notice>
       ) : null}
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Stat value={running} label="Sedang berjalan" />
-        <Stat value={done} label="Proses selesai" />
+      <div className="grid gap-6 md:grid-cols-3">
+        <Stat value={running} label={mode === "karyawan" ? "Pencalonan berjalan" : "Sedang berjalan"} />
+        <Stat value={waiting} label="Menunggu persetujuan" />
+        <Stat value={done} label={mode === "karyawan" ? "Selesai" : "Proses selesai"} />
       </div>
 
       {rows.length === 0 ? (
@@ -69,7 +72,7 @@ export function StatusView({
                   {mode === "atasan" ? <Th>Karyawan</Th> : <Th>Sumber</Th>}
                   <Th>Pengajuan</Th>
                   <Th>Tahap saat ini</Th>
-                  <Th>Progres</Th>
+                  <Th>Status</Th>
                 </tr>
               </thead>
               <tbody>
@@ -87,7 +90,7 @@ export function StatusView({
                     <Td>{mode === "atasan" ? r.name : r.source}</Td>
                     <Td>{fmtDate(r.date)}</Td>
                     <Td className="font-semibold text-brand">{stageText(r)}</Td>
-                    <Td className="text-muted">{progressText(r)}</Td>
+                    <Td className={cn(r.stage === "review" ? "font-semibold" : "text-muted")}>{progressText(r)}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -121,8 +124,9 @@ export function StatusView({
               </p>
               <h3 className="mt-6 text-[1.2rem] font-semibold">Catatan proses</h3>
               <p className="mt-2 text-[1.1rem] leading-relaxed text-muted">
-                Halaman ini satu-satunya tempat memantau tahapan; tidak ada notifikasi perubahan tahap. Keputusan akhir
-                diketahui saat SK diterbitkan di luar sistem.
+                Usulan ditinjau bersamaan oleh VP SDM, SVP SDM, dan Direksi 1–3, lalu dipilih Direktur Utama dan disetujui
+                PIHC. Status menunggu bukan berarti pencalonan ditolak. Keputusan akhir diketahui saat SK diterbitkan di
+                luar sistem.
               </p>
             </Card>
           </div>

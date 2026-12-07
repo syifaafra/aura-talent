@@ -3,9 +3,16 @@
 import Link from "next/link";
 import { useActionState, useState, type FormEvent } from "react";
 import { submitProposal } from "@/lib/actions";
-import { MAX_CANDIDATES, MIN_CANDIDATES, MIN_JUSTIFICATION, type FormState } from "@/lib/form";
+import {
+  MAX_CANDIDATES,
+  MIN_ALTERNATIVE_JUSTIFICATION,
+  MIN_CANDIDATES,
+  MIN_JUSTIFICATION,
+  type FormState,
+} from "@/lib/form";
 import { FormMessage, SubmitButton } from "@/components/forms";
-import { Card, CardTitle, Notice, Pill, Table, Th, cn, inputClass } from "@/components/ui";
+import { Modal } from "@/components/modal";
+import { Card, CardTitle, Notice, Pill, Table, Th, buttonClass, cn, inputClass } from "@/components/ui";
 
 export interface PoolItem {
   badge: string;
@@ -20,7 +27,12 @@ export interface PoolItem {
   recommended: boolean;
   reqMet: number;
   reqTotal: number;
+  /** Match dengan seluruh syarat wajib terpenuhi (dihitung untuk aturan FR-29). */
+  qualified: boolean;
+  devAreas: string[];
 }
+
+const MIN_MATCH = 2;
 
 const catTone = (c: string) => (c === "Match" ? "ok" : c === "Partial Match" ? "warn" : c === "Less Match" ? "danger" : "neutral");
 
@@ -29,12 +41,18 @@ export function ProposalForm({
   pool,
   initial,
   initialNote,
+  initialAlt,
+  partialAllowed,
   savedAt,
 }: {
   vacancyId: string;
   pool: PoolItem[];
   initial: string[];
   initialNote: string;
+  /** Justifikasi alternatif Partial Match yang sudah tersimpan pada draf. */
+  initialAlt: Record<string, string>;
+  /** FR-29: Partial Match boleh diusulkan hanya bila kandidat Match yang memenuhi syarat < 2. */
+  partialAllowed: boolean;
   savedAt?: string;
 }) {
   const [state, action] = useActionState<FormState, FormData>(submitProposal, {});
@@ -43,6 +61,9 @@ export function ProposalForm({
   const [note, setNote] = useState(initialNote);
   const [search, setSearch] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
+  const [alts, setAlts] = useState<Record<string, string>>(initialAlt);
+  const [dialog, setDialog] = useState<PoolItem | null>(null);
+  const [altText, setAltText] = useState("");
 
   const byBadge = new Map(pool.map((p) => [p.badge, p]));
   const chosen = selected.flatMap((b) => (byBadge.get(b) ? [byBadge.get(b)!] : []));
@@ -51,13 +72,24 @@ export function ProposalForm({
 
   const countOk = selected.length >= MIN_CANDIDATES && selected.length <= MAX_CANDIDATES;
   const reqOk = chosen.every((c) => c.reqMet === c.reqTotal);
+  const matchQualified = chosen.filter((c) => c.qualified).length;
+  const partialChosen = chosen.filter((c) => c.category === "Partial Match");
+  const altOk = partialChosen.every((c) => (alts[c.badge] ?? "").trim().length >= MIN_ALTERNATIVE_JUSTIFICATION);
   const noteOk = note.trim().length >= MIN_JUSTIFICATION;
   const checks: Array<[boolean, string, string]> = [
     [countOk, `Jumlah kandidat ${MIN_CANDIDATES}–${MAX_CANDIDATES} (saat ini ${selected.length})`, `Jumlah kandidat harus ${MIN_CANDIDATES}–${MAX_CANDIDATES}; saat ini ${selected.length}`],
+    [
+      matchQualified >= MIN_MATCH,
+      `Kandidat Match memenuhi syarat: ${matchQualified} dari minimal ${MIN_MATCH}`,
+      "",
+    ],
     [reqOk, "Semua syarat wajib terpenuhi", "Ada kandidat yang syarat wajibnya belum terpenuhi"],
     [true, "Tidak ada kandidat ganda", ""],
     [noteOk, `Keterangan diisi (min. ${MIN_JUSTIFICATION} karakter)`, `Keterangan usulan wajib diisi, minimal ${MIN_JUSTIFICATION} karakter`],
   ];
+  // Hanya pemeriksaan yang memblokir pengiriman; Match < 2 diperbolehkan lewat alternatif Partial Match yang dijustifikasi.
+  const blocking = (label: string) => !label.startsWith("Kandidat Match memenuhi syarat");
+  const altProblem = altOk ? [] : [`Justifikasi alternatif Partial Match wajib diisi, minimal ${MIN_ALTERNATIVE_JUSTIFICATION} karakter`];
 
   const add = (b: string) => {
     if (selected.includes(b)) return;
@@ -72,11 +104,28 @@ export function ProposalForm({
   const onSubmit = (e: FormEvent<HTMLFormElement>) => {
     const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     if (submitter?.value !== "send") return setProblems([]);
-    const missing = checks.filter(([ok]) => !ok).map(([, , msg]) => msg);
+    const missing = [...checks.filter(([ok, label]) => !ok && blocking(label)).map(([, , msg]) => msg), ...altProblem];
     if (missing.length > 0) {
       e.preventDefault();
       setProblems(missing);
     } else setProblems([]);
+  };
+
+  const openAlt = (p: PoolItem) => {
+    if (selected.length >= MAX_CANDIDATES) {
+      setProblems([`Usulan memuat paling banyak ${MAX_CANDIDATES} kandidat. Keluarkan salah satu kandidat dahulu.`]);
+      return;
+    }
+    setAltText(alts[p.badge] ?? "");
+    setDialog(p);
+  };
+
+  const saveAlt = () => {
+    if (!dialog || altText.trim().length < MIN_ALTERNATIVE_JUSTIFICATION) return;
+    setAlts((a) => ({ ...a, [dialog.badge]: altText.trim() }));
+    setProblems([]);
+    setSelected((s) => (s.includes(dialog.badge) ? s : [...s, dialog.badge]));
+    setDialog(null);
   };
 
   const addRow = (p: PoolItem) => (
@@ -92,6 +141,23 @@ export function ProposalForm({
       </div>
       {selected.includes(p.badge) ? (
         <span className="text-base text-muted">Sudah di usulan</span>
+      ) : p.category === "Partial Match" ? (
+        <button
+          type="button"
+          disabled={!partialAllowed}
+          onClick={() => openAlt(p)}
+          className="rounded-lg border border-brand px-4 py-2 font-semibold text-brand hover:bg-brand-soft disabled:cursor-not-allowed disabled:border-line disabled:text-muted disabled:hover:bg-transparent"
+        >
+          + Tambahkan
+        </button>
+      ) : p.category === "Less Match" ? (
+        <button
+          type="button"
+          disabled
+          className="cursor-not-allowed rounded-lg border border-line px-4 py-2 font-semibold text-muted"
+        >
+          + Tambahkan
+        </button>
       ) : (
         <button
           type="button"
@@ -109,6 +175,9 @@ export function ProposalForm({
       <input type="hidden" name="vacancyId" value={vacancyId} />
       {selected.map((b) => (
         <input key={b} type="hidden" name="badge" value={b} />
+      ))}
+      {partialChosen.map((c) => (
+        <input key={`alt-${c.badge}`} type="hidden" name={`alt-${c.badge}`} value={alts[c.badge] ?? ""} />
       ))}
 
       <div className="grid gap-6 xl:grid-cols-[1.8fr_1fr]">
@@ -147,7 +216,12 @@ export function ProposalForm({
                         {c.reqMet === c.reqTotal ? "✓" : "!"} {c.reqMet}/{c.reqTotal}
                       </td>
                       <td className="border-t border-line px-4 py-3 align-middle text-[1.05rem]">
-                        {c.source}
+                        {alts[c.badge] && c.category === "Partial Match" ? "HR (Alternatif Partial Match)" : c.source}
+                        {alts[c.badge] && c.category === "Partial Match" ? (
+                          <span className="mt-1 block">
+                            <Pill tone="warn">Partial Match · Alternatif HR</Pill>
+                          </span>
+                        ) : null}
                         {c.supervisor ? (
                           <span className="mt-1 block">
                             <Pill tone={c.supervisor === "Diterima atasan" ? "ok" : "warn"}>{c.supervisor}</Pill>
@@ -210,6 +284,16 @@ export function ProposalForm({
               </>
             ) : null}
             <ul className="divide-y divide-line">{(tab === "rekomendasi" ? recList : talentList).map(addRow)}</ul>
+            {!partialAllowed && pool.some((p) => p.category === "Partial Match") ? (
+              <p className="mt-3 rounded-lg bg-warn/15 px-4 py-3 text-base font-medium text-warn">
+                Kandidat Partial Match hanya dapat diusulkan sebagai alternatif bila kandidat Match yang memenuhi syarat
+                kurang dari dua.
+              </p>
+            ) : null}
+            <p className="mt-3 text-base text-muted">
+              Tab Daftar Talenta memuat karyawan dari Daftar Talenta PI Smart, dilengkapi pencarian nama atau badge.
+              Kandidat Less Match tidak dapat ditambahkan.
+            </p>
             {(tab === "rekomendasi" ? recList : talentList).length === 0 ? (
               <p className="text-[1.1rem] text-muted">Tidak ada kandidat.</p>
             ) : null}
@@ -246,8 +330,9 @@ export function ProposalForm({
             ))}
           </ul>
           <p className="mt-6 text-[1.05rem] leading-relaxed text-muted">
-            Setelah dikirim, usulan masuk ke VP SDM dan kandidat tidak bisa diubah. Wawancara, kesehatan, dan LHKPN tetap
-            dilengkapi sebelum persetujuan akhir PIHC.
+            Setelah dikirim, usulan diterima bersamaan oleh VP SDM, SVP SDM, dan Direksi 1–3 untuk ditinjau secara paralel,
+            dan kandidat tidak dapat diubah. Wawancara, kesehatan, dan LHKPN tetap dilengkapi sebelum persetujuan akhir
+            PIHC.
           </p>
         </Card>
       </div>
@@ -274,9 +359,81 @@ export function ProposalForm({
           {savedAt ? <span className="text-base text-muted">Draf tersimpan {savedAt}</span> : null}
         </div>
         <SubmitButton name="mode" value="send" pendingText="Mengirim…">
-          Kirim ke VP SDM
+          Kirim ke peninjau
         </SubmitButton>
       </div>
+
+      {dialog ? (
+        <Modal
+          title={`Justifikasi alternatif · ${dialog.name}`}
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button type="button" onClick={() => setDialog(null)} className={buttonClass("secondary")}>
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={saveAlt}
+                disabled={altText.trim().length < MIN_ALTERNATIVE_JUSTIFICATION}
+                className={cn(buttonClass("primary"), "disabled:cursor-not-allowed disabled:opacity-50")}
+              >
+                Simpan sebagai alternatif
+              </button>
+            </>
+          }
+        >
+          <div className="space-y-4">
+            <Notice tone="warn">
+              Kandidat Match yang memenuhi syarat wajib baru {matchQualified} dari minimal {MIN_MATCH}, sehingga kandidat
+              Partial Match dapat diusulkan sebagai alternatif dengan justifikasi.
+            </Notice>
+            <div className="flex flex-wrap gap-8">
+              <div>
+                <p className="text-base text-muted">Readiness score</p>
+                <p className="mt-1 flex items-center gap-2 text-[2rem] font-semibold leading-none">
+                  {dialog.score ?? "–"} <Pill tone="warn">Partial Match</Pill>
+                </p>
+              </div>
+              <div>
+                <p className="text-base text-muted">Development area</p>
+                <p className="mt-1 flex flex-wrap gap-2">
+                  {dialog.devAreas.length === 0 ? <span className="text-muted">tidak ada</span> : null}
+                  {dialog.devAreas.map((d) => (
+                    <span key={d} className="rounded-full bg-canvas px-3 py-1 text-base font-medium">
+                      {d}
+                    </span>
+                  ))}
+                </p>
+              </div>
+            </div>
+            <div>
+              <label htmlFor="alt" className="mb-1.5 block text-[1.2rem] font-semibold">
+                Justifikasi alternatif dan rencana pengembangan *
+              </label>
+              <textarea
+                id="alt"
+                value={altText}
+                onChange={(e) => setAltText(e.target.value)}
+                rows={5}
+                className="w-full resize-y rounded-lg border border-brand px-4 py-3 text-[1.1rem]"
+              />
+              <div className="mt-1 flex flex-wrap justify-between gap-2 text-base">
+                <span className="text-muted">
+                  Minimal {MIN_ALTERNATIVE_JUSTIFICATION} karakter · memuat development area dan rencana pengembangan
+                </span>
+                <span className={altText.trim().length >= MIN_ALTERNATIVE_JUSTIFICATION ? "text-ok" : "text-muted"}>
+                  {altText.trim().length} / min. {MIN_ALTERNATIVE_JUSTIFICATION} karakter
+                </span>
+              </div>
+            </div>
+            <p className="text-base text-muted">
+              Kandidat disimpan dengan sumber <strong className="text-ink">“HR (Alternatif Partial Match)”</strong> dan label{" "}
+              <Pill tone="warn">Partial Match · Alternatif HR</Pill> yang terlihat oleh seluruh Approver.
+            </p>
+          </div>
+        </Modal>
+      ) : null}
     </form>
   );
 }

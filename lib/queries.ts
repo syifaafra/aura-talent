@@ -1,17 +1,21 @@
 import "server-only";
 import {
   APPROVAL_STAGES,
+  REVIEWERS,
+  ROLE_LABEL,
   SLA_DAYS,
   TODAY,
   addDays,
   daysBetween,
   db,
+  estimateReadiness,
   type Employee,
   type MatchCategory,
   type Nomination,
   type Notif,
   type Position,
   type Proposal,
+  type ReviewerRole,
   type RoleKey,
   type Stage,
 } from "./db";
@@ -190,11 +194,60 @@ export function activeProposals() {
   return db().proposals.filter((p) => p.stage !== "selesai" && p.stage !== "ditolak");
 }
 
+/** Waktu catatan dikirim oleh seorang peninjau, atau undefined bila belum mengirim. */
+export function reviewSentAt(p: Proposal, reviewer: ReviewerRole) {
+  return p.log.find((l) => l.stage === reviewer && l.action === "Catatan dikirim")?.at;
+}
+
+export interface ReviewProgress {
+  total: number;
+  sent: ReviewerRole[];
+  pending: ReviewerRole[];
+}
+
+/** Progres catatan peninjau paralel (VP SDM, SVP SDM, Direksi 1–3). */
+export function reviewProgress(p: Proposal): ReviewProgress {
+  const sent = REVIEWERS.filter((r) => reviewSentAt(p, r));
+  return { total: REVIEWERS.length, sent, pending: REVIEWERS.filter((r) => !sent.includes(r)) };
+}
+
+/** Peninjau yang belum mengirim catatan dan sudah melewati batas waktu; kosong bila belum terlambat. */
+export function overdueReviewers(p: Proposal): ReviewerRole[] {
+  return p.stage === "review" && isOverdue(p) ? reviewProgress(p).pending : [];
+}
+
+/** Teks progres untuk dasbor dan daftar HR, mis. "4/5 catatan · VP SDM terlambat". */
+export function progressLabel(p: Proposal): { text: string; tone: "ok" | "brand" | "danger" | "neutral" } {
+  if (p.stage === "draft") return { text: "Draf", tone: "neutral" };
+  if (p.stage === "review") {
+    const { sent, total } = reviewProgress(p);
+    const late = overdueReviewers(p);
+    if (late.length > 0)
+      return {
+        text: `${sent.length}/${total} catatan · ${late.map((r) => ROLE_LABEL[r]).join(", ")} terlambat`,
+        tone: "danger",
+      };
+    return { text: `${sent.length}/${total} catatan`, tone: "brand" };
+  }
+  if (p.stage === "dirut") return { text: `${REVIEWERS.length}/${REVIEWERS.length} catatan`, tone: "ok" };
+  return { text: "Calon ditetapkan", tone: "ok" };
+}
+
+/**
+ * Antrean seorang approver. Peninjau paralel hanya melihat usulan yang catatannya belum ia kirim;
+ * Direktur Utama baru melihat usulan setelah kelima catatan terkumpul.
+ */
 export function queueFor(role: RoleKey): Proposal[] {
-  const stage = role as Stage;
   return db()
-    .proposals.filter((p) => p.stage === stage)
+    .proposals.filter((p) => {
+      if (isReviewerRole(role)) return p.stage === "review" && !reviewSentAt(p, role);
+      return p.stage === (role as Stage);
+    })
     .sort((a, b) => lateDays(b) - lateDays(a));
+}
+
+function isReviewerRole(role: RoleKey): role is ReviewerRole {
+  return (REVIEWERS as RoleKey[]).includes(role);
 }
 
 export function proposalsForBadge(badge: string) {
@@ -204,10 +257,23 @@ export function proposalsForBadge(badge: string) {
 }
 
 export function recommendationFor(vacancyId: string, badge: string) {
-  return (
+  const listed =
     db().recommendations[vacancyId]?.find((r) => r.badge === badge) ??
-    db().proposalRecommendations[vacancyId]?.find((r) => r.badge === badge)
-  );
+    db().proposalRecommendations[vacancyId]?.find((r) => r.badge === badge);
+  if (listed) return listed;
+  // Not on a ranked list for this vacancy: derive a score from the employee's data.
+  const e = getEmployee(badge);
+  if (!e || !isCategoryDeterminable(e)) return undefined;
+  const category = matchesFor(e).find((m) => m.position.id === vacancyId)?.category ?? "Match";
+  const est = estimateReadiness(e, category);
+  return {
+    badge,
+    score: est.score,
+    reason: e.strengths || "Kinerja dan asesmen sesuai kebutuhan jabatan",
+    gap: (getPosition(vacancyId)?.developmentArea ?? "-").replace(/^-$/, "pengalaman lintas fungsi").toLowerCase(),
+    change: "baru" as const,
+    indicators: est.indicators,
+  };
 }
 
 /** Category shown next to a candidate: derived from the readiness score when one exists. */
@@ -220,6 +286,35 @@ export function categoryFor(vacancyId: string, badge: string): MatchCategory {
 
 export function notesFor(p: Proposal, badge: string) {
   return p.notes.filter((n) => n.badge === badge);
+}
+
+/** Minimal kandidat Match yang memenuhi syarat wajib sebelum Partial Match boleh dihindari (FR-29). */
+export const MIN_MATCH_CANDIDATES = 2;
+
+/** Kandidat Match dengan seluruh syarat wajib terpenuhi. */
+export function isQualifiedMatch(vacancyId: string, badge: string) {
+  const e = getEmployee(badge);
+  if (!e || !isCategoryDeterminable(e)) return false;
+  const { met, total } = mandatoryScore(e);
+  return categoryFor(vacancyId, badge) === "Match" && met === total;
+}
+
+export function qualifiedMatchCount(vacancyId: string, badges: string[]) {
+  return badges.filter((b) => isQualifiedMatch(vacancyId, b)).length;
+}
+
+/**
+ * FR-29: Partial Match hanya boleh diusulkan sebagai alternatif bila kandidat Match yang memenuhi syarat
+ * di seluruh daftar rekomendasi kurang dari dua. Less Match tidak pernah boleh.
+ */
+export function partialMatchAllowed(vacancyId: string) {
+  const ranked = db().recommendations[vacancyId]?.map((r) => r.badge);
+  const pool =
+    ranked ??
+    repositoryEmployees()
+      .filter((e) => matchesFor(e).some((m) => m.position.id === vacancyId && m.category === "Match"))
+      .map((e) => e.badge);
+  return qualifiedMatchCount(vacancyId, pool) < MIN_MATCH_CANDIDATES;
 }
 
 export function proposalForVacancy(vacancyId: string) {
@@ -414,7 +509,7 @@ export function daysUntil(iso: string) {
   return daysBetween(TODAY, iso);
 }
 
-/** Total steps in the approval path as shown to Karyawan/Atasan: HR + the approval stages. */
+/** Total steps in the approval path as shown to Karyawan/Atasan: HR, peninjauan paralel, Direktur Utama, PIHC. */
 export const STEP_TOTAL = APPROVAL_STAGES.length + 1;
 
 export function stepNumber(stage: Stage | "hr") {

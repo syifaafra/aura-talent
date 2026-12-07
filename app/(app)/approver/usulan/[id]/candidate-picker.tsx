@@ -72,7 +72,7 @@ export function CandidatePicker({
                   <Pill tone={c.interview.status.startsWith("Hasil") ? "ok" : "neutral"}>
                     {c.interview.status.startsWith("Hasil") ? "Wawancara selesai" : "Wawancara belum ada"}
                   </Pill>
-                  <Pill tone="brand">{c.priorNotes.length} catatan</Pill>
+                  <Pill tone="brand">{c.reviewNotes.filter((n) => n.text).length} catatan</Pill>
                 </>
               }
             />

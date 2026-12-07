@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Card, CardTitle, EmptyState, PageHeader, Stat } from "@/components/ui";
 import { ROLE_LABEL, TODAY, fmtDate, fmtLong } from "@/lib/db";
-import { deadlineOf, isOverdue, queueFor, slaText } from "@/lib/queries";
+import { deadlineOf, isOverdue, queueFor, reviewProgress, slaText } from "@/lib/queries";
 import { requireRole } from "@/lib/session";
 
 export const metadata = { title: "Dashboard Approver · AURA Talent" };
@@ -43,7 +43,8 @@ export default async function ApproverDasbor() {
             {first.id} · {first.title} · {first.candidates.length} kandidat
           </p>
           <p className={`mt-3 text-[1.3rem] ${isOverdue(first) ? "text-danger" : "text-muted"}`}>
-            {slaText(first)} · Batas waktu {fmtLong(deadlineOf(first))} · Pengusul HR
+            {slaText(first)} · Batas waktu {fmtLong(deadlineOf(first))}
+            {notesStage ? ` · ${reviewProgress(first).sent.length}/5 catatan terkirim` : " · Pengusul HR"}
           </p>
           <Link
             href={`/approver/usulan/${first.id}`}

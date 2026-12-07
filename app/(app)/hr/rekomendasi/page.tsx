@@ -9,6 +9,7 @@ import {
   getEmployee,
   getPosition,
   isCategoryDeterminable,
+  partialMatchAllowed,
   proposalForVacancy,
   repositoryEmployees,
 } from "@/lib/queries";
@@ -30,6 +31,7 @@ async function RekomendasiPage({
   const proposal = proposalForVacancy(chosen.id);
   const locked = proposal && proposal.stage !== "draft" ? proposal.id : undefined;
 
+  const partialOk = partialMatchAllowed(chosen.id);
   const rows: RecRow[] = recs.flatMap((r) => {
     const e = getEmployee(r.badge);
     if (!e) return [];
@@ -50,6 +52,7 @@ async function RekomendasiPage({
         gap: r.gap,
         reqMet: met,
         reqTotal: total,
+        blocked: categoryFromScore(r.score) === "Partial Match" && !partialOk,
       },
     ];
   });
@@ -103,7 +106,8 @@ async function RekomendasiPage({
             </p>
             <div className="mt-6 flex flex-wrap gap-4">
               <ButtonLink href="/hr/repository">Tinjau Repository</ButtonLink>
-              <DisabledButton>Ajukan Pencalonan</DisabledButton>
+              <DisabledButton>Susun usulan</DisabledButton>
+              <span className="text-base text-muted">Belum ada kandidat yang bisa diusulkan untuk jabatan ini.</span>
             </div>
           </Card>
           <p className="text-[1.1rem] text-muted">Tindak lanjut: lengkapi data yang kurang dan tinjau kebutuhan pengembangan kandidat.</p>

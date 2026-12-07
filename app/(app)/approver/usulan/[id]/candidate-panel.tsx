@@ -66,6 +66,67 @@ function Section({ n, title, children }: { n: number; title: string; children: R
   );
 }
 
+/** Status kirim peninjau lain: hanya status, isi catatan terkunci sampai catatan sendiri dikirim. */
+function ReviewerStatus({ c }: { c: CandidateView }) {
+  const others = c.reviewerStatus.filter((r) => !r.own);
+  const sent = others.filter((r) => r.sent).length;
+  return (
+    <div>
+      <p className="mb-2 text-base font-semibold text-brand">
+        {sent} dari {others.length} sudah mengirim
+      </p>
+      <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {others.map((r) => (
+          <li key={r.label} className="rounded-md bg-canvas px-3 py-2 text-base">
+            <p className="font-semibold">{r.label}</p>
+            <p className={r.sent ? "text-ok" : r.late ? "text-danger" : "text-muted"}>
+              {r.sent ? "✓ Terkirim" : r.late ? "Belum · terlambat" : "Belum mengirim"}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-2 text-base text-muted">
+        🔒 Isi catatan peninjau lain tampil setelah Anda mengirim catatan, agar setiap catatan disusun secara independen.
+      </p>
+    </div>
+  );
+}
+
+/** Catatan peninjau paralel untuk satu kandidat, dengan waktu kirim. */
+function ReviewNotes({ c, title, hint, n }: { c: CandidateView; title: string; hint: string; n?: number }) {
+  const body =
+    c.reviewNotes.length === 0 ? (
+      <p className="text-[1.1rem] text-muted">Belum ada catatan.</p>
+    ) : (
+      <>
+        <p className="mb-1 text-right text-base text-muted">{hint}</p>
+        <table className="w-full text-left text-[1.05rem]">
+          <tbody>
+            {c.reviewNotes.map((r) => (
+              <tr key={r.label} className={cn("border-t border-line align-top", r.own && "bg-brand-soft")}>
+                <td className="w-40 px-2 py-2 pr-3 font-semibold">{r.label}</td>
+                <td className={cn("py-2", !r.text && "text-muted")}>{r.text ?? "Belum mengirim catatan"}</td>
+                <td className={cn("w-44 py-2 pl-3 pr-2 text-right text-base", r.late ? "font-semibold text-danger" : "text-muted")}>
+                  {r.at ?? (r.late ? "Terlambat" : "")}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </>
+    );
+  return n ? (
+    <Section n={n} title={title}>
+      {body}
+    </Section>
+  ) : (
+    <section>
+      <h3 className="mb-2 text-[1.2rem] font-semibold text-ink">{title}</h3>
+      {body}
+    </section>
+  );
+}
+
 /** Right-hand profile panel, shown in a fixed order so the Approver always finds things in the same place. */
 export function CandidatePanel({
   c,
@@ -73,7 +134,7 @@ export function CandidatePanel({
   children,
 }: {
   c: CandidateView;
-  variant: "catatan" | "dirut";
+  variant: "catatan" | "dirut" | "terkirim";
   children?: ReactNode;
 }) {
   const career = (
@@ -148,20 +209,12 @@ export function CandidatePanel({
           <Section n={3} title="Riwayat karier">
             {career}
           </Section>
-          <Section n={4} title="Catatan tahap sebelumnya">
-            {c.priorNotes.length === 0 ? (
-              <p className="text-[1.1rem] text-muted">Belum ada catatan dari tahap sebelumnya.</p>
-            ) : (
-              <ul className="space-y-2">
-                {c.priorNotes.map((n) => (
-                  <li key={n.label} className="rounded-md bg-brand-soft px-3 py-2 text-[1.05rem]">
-                    <span className="font-semibold text-brand">{n.label}:</span> {n.text}
-                  </li>
-                ))}
-              </ul>
-            )}
+          <Section n={4} title="Status catatan peninjau lain">
+            <ReviewerStatus c={c} />
           </Section>
         </>
+      ) : variant === "terkirim" ? (
+        <ReviewNotes c={c} title="Catatan peninjau untuk kandidat ini" hint="Disusun secara independen · tercatat di audit trail" />
       ) : (
         <>
           <Section n={1} title="Readiness score dan kompetensi">
@@ -180,28 +233,12 @@ export function CandidatePanel({
           <Section n={4} title="Riwayat karier">
             {career}
           </Section>
-          <Section n={5} title="Catatan jenjang sebelumnya">
-            {c.priorNotes.length === 0 ? (
-              <p className="text-[1.1rem] text-muted">Belum ada catatan.</p>
-            ) : (
-              <table className="w-full text-left text-[1.05rem]">
-                <thead>
-                  <tr className="text-base text-muted">
-                    <th className="w-40 py-1 font-semibold">Approver</th>
-                    <th className="py-1 font-semibold">Catatan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.priorNotes.map((n) => (
-                    <tr key={n.label} className="border-t border-line align-top">
-                      <td className="py-2 pr-3 font-semibold text-brand">{n.label}</td>
-                      <td className="py-2">{n.text}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </Section>
+          <ReviewNotes
+            c={c}
+            n={5}
+            title={`Catatan peninjau paralel (${c.reviewNotes.filter((x) => x.text).length} dari ${c.reviewNotes.length})`}
+            hint="Ditulis secara independen"
+          />
         </>
       )}
 
