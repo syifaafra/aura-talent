@@ -181,7 +181,7 @@ export function ProposalForm({
       ))}
 
       <div className="grid gap-6 xl:grid-cols-[1.8fr_1fr]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card className="p-2">
             <div className="px-4 pt-4">
               <CardTitle className="mb-0">Kandidat dalam usulan ({chosen.length})</CardTitle>

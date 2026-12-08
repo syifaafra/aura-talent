@@ -36,8 +36,9 @@ export function ReadOnlyReview({
           <div>
             <p className="text-[1.35rem] font-semibold text-ok">✓ Catatan Anda terkirim pada {sentAt} dan tidak dapat diubah.</p>
             <p className="mt-1">
-              Catatan peninjau lain yang sudah terkirim kini dapat Anda baca. Usulan diteruskan ke Direktur Utama setelah
-              kelima catatan terkumpul.
+              {waiting > 0
+                ? "Catatan peninjau lain yang sudah terkirim kini dapat Anda baca. Usulan diteruskan ke Direktur Utama setelah kelima catatan terkumpul."
+                : "Kelima catatan sudah terkumpul. Usulan kini berada pada Direktur Utama; catatan seluruh peninjau dapat Anda baca."}
             </p>
           </div>
           {waiting > 0 ? <Pill tone="danger">Menunggu {waiting} peninjau lagi</Pill> : <Pill tone="ok">Kelima catatan terkumpul</Pill>}

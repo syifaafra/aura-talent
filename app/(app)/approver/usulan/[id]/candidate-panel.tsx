@@ -105,7 +105,7 @@ function ReviewNotes({ c, title, hint, n }: { c: CandidateView; title: string; h
             {c.reviewNotes.map((r) => (
               <tr key={r.label} className={cn("border-t border-line align-top", r.own && "bg-brand-soft")}>
                 <td className="w-40 px-2 py-2 pr-3 font-semibold">{r.label}</td>
-                <td className={cn("py-2", !r.text && "text-muted")}>{r.text ?? "Belum mengirim catatan"}</td>
+                <td className={cn("py-2", !r.text && "text-muted")}>{r.text ?? (r.at ? "Catatan terkirim." : "Belum mengirim catatan")}</td>
                 <td className={cn("w-44 py-2 pl-3 pr-2 text-right text-base", r.late ? "font-semibold text-danger" : "text-muted")}>
                   {r.at ?? (r.late ? "Terlambat" : "")}
                 </td>

@@ -26,7 +26,7 @@ function notifHref(role: RoleKey, proposalId?: string) {
 
 export function Footer() {
   return (
-    <footer className="flex h-14 shrink-0 items-center justify-between border-t border-line bg-white px-10 text-base text-muted">
+    <footer className="flex min-h-14 shrink-0 flex-col items-start justify-center gap-1 border-t border-line bg-white px-4 py-3 text-base text-muted sm:flex-row sm:items-center sm:justify-between lg:px-10">
       <span>© 2026 AURA Talent · PT Pupuk Sriwidjaja Palembang</span>
       <span>Pusat bantuan</span>
     </footer>
@@ -35,18 +35,18 @@ export function Footer() {
 
 function Brand() {
   return (
-    <div className="flex items-center gap-6">
-      <Link href="/" aria-label="AURA Talent" className="flex w-72 shrink-0 items-center pl-6">
+    <div className="flex min-w-0 items-center gap-3 lg:gap-6">
+      <Link href="/" aria-label="AURA Talent" className="flex w-44 shrink-0 items-center pl-3 sm:w-56 lg:w-72 lg:pl-6">
         <Image
           src="/brand/logo-header.png"
           alt="Pupuk Sriwidjaja Palembang"
           width={504}
           height={119}
           priority
-          className="h-[3.9rem] w-auto max-w-full object-contain object-left"
+          className="h-[3.2rem] w-auto max-w-full object-contain object-left lg:h-[3.9rem]"
         />
       </Link>
-      <span className="text-[1.75rem] font-semibold text-white">AURA Talent</span>
+      <span className="text-[1.35rem] font-semibold text-white sm:text-[1.75rem]">AURA Talent</span>
     </div>
   );
 }
@@ -56,10 +56,10 @@ export async function SessionHeader() {
   const session = await readSession();
   if (!session) redirect("/login");
   return (
-    <header className="flex h-[5.4rem] shrink-0 items-center justify-between bg-brand pr-8 text-white">
+    <header className="flex min-h-[5.4rem] shrink-0 flex-wrap items-center justify-between gap-y-1 bg-brand py-2 pr-3 text-white lg:pr-8">
       <Brand />
-      <div className="flex items-center gap-6 text-[1.2rem] font-medium">
-        <span>{session.user.name}</span>
+      <div className="flex items-center gap-2 text-base font-medium lg:gap-6 lg:text-[1.2rem]">
+        <span className="hidden sm:inline">{session.user.name}</span>
         <form action={logout}>
           <button type="submit" className="rounded-lg px-3 py-2 hover:bg-white/10">
             Keluar
@@ -89,20 +89,24 @@ export async function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="flex h-[5.4rem] shrink-0 items-center justify-between bg-brand pr-8 text-white">
+      <header className="flex min-h-[5.4rem] shrink-0 flex-wrap items-center justify-between gap-y-1 bg-brand py-2 pr-3 text-white lg:pr-8">
         <Brand />
-        <div className="flex items-center gap-4 text-[1.2rem] font-medium">
+        <div className="flex flex-wrap items-center justify-end gap-1 text-base font-medium lg:gap-4 lg:text-[1.2rem]">
           <NotificationBell items={items} unread={unreadCount(role)} />
           <span className="hidden text-white/90 xl:inline">{user.name}</span>
           {user.roles.length > 1 ? (
-            <Link href="/peran" className="rounded-lg px-3 py-2 hover:bg-white/10" title="Ganti peran">
-              Peran: {ROLE_LABEL[role]}
+            <Link href="/peran" className="rounded-lg px-2 py-2 hover:bg-white/10 lg:px-3" title="Ganti peran">
+              <span className="hidden sm:inline">Peran: </span>
+              {ROLE_LABEL[role]}
             </Link>
           ) : (
-            <span className="px-3">Peran: {ROLE_LABEL[role]}</span>
+            <span className="px-2 lg:px-3">
+              <span className="hidden sm:inline">Peran: </span>
+              {ROLE_LABEL[role]}
+            </span>
           )}
           <form action={logout}>
-            <button type="submit" className="rounded-lg px-3 py-2 hover:bg-white/10">
+            <button type="submit" className="rounded-lg px-2 py-2 hover:bg-white/10 lg:px-3">
               Keluar
             </button>
           </form>
@@ -110,11 +114,11 @@ export async function Shell({ children }: { children: ReactNode }) {
       </header>
 
       <div className="flex flex-1 flex-col lg:flex-row">
-        <aside className="w-full shrink-0 border-line bg-white px-4 py-6 lg:w-80 lg:border-r">
-          <p className="mb-4 px-3 text-sm font-semibold uppercase tracking-wide text-muted">Ruang kerja</p>
+        <aside className="w-full shrink-0 border-b border-line bg-white px-3 py-2 lg:w-80 lg:border-b-0 lg:border-r lg:px-4 lg:py-6">
+          <p className="mb-4 hidden px-3 text-sm font-semibold uppercase tracking-wide text-muted lg:block">Ruang kerja</p>
           <NavLinks items={NAV[group]} />
         </aside>
-        <main className="min-w-0 flex-1 px-6 py-8 lg:px-8 lg:pt-10">{children}</main>
+        <main className="min-w-0 flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:pb-8 lg:pt-10">{children}</main>
       </div>
       <Footer />
     </div>

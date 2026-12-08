@@ -122,7 +122,7 @@ async function UsulanDetail({ params }: { params: Promise<{ id: string }> }) {
   const hidden = <input type="hidden" name="proposalId" value={p.id} />;
 
   /* -------- Peninjau paralel yang sudah mengirim catatan: mode baca saja (UC-07 langkah 6, A-9) -------- */
-  if (reviewer && p.stage === "review" && sentAt) {
+  if (reviewer && sentAt) {
     const { pending, sent, total } = reviewProgress(p);
     return (
       <>

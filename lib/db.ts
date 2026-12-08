@@ -724,6 +724,8 @@ function createSeed(): Store {
       { positionId: "P-MOPR", category: "Match" },
       { positionId: "P-MP", category: "Match" },
       { positionId: "P-MK", category: "Partial Match" },
+      // Jabatan yang baru punya satu kandidat Match yang direkomendasikan: contoh alternatif HR (FR-29).
+      { positionId: "P-MPG", category: "Partial Match" },
     ],
     "000004": [
       { positionId: "P-MK", category: "Match" },

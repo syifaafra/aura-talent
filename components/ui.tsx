@@ -222,7 +222,7 @@ export function Tabs({
 
 export function Table({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto", className)}>
+    <div className={cn("relative overflow-x-auto", className)}>
       <table className="w-full border-collapse text-left text-[1.15rem]">{children}</table>
     </div>
   );

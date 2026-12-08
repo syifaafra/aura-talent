@@ -40,16 +40,18 @@ export function NotificationBell({ items, unread }: { items: NotifItem[]; unread
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="dialog"
         aria-expanded={open}
-        className="rounded-lg px-3 py-2 text-[1.25rem] font-medium text-white hover:bg-white/10"
+        aria-label={`Notifikasi (${unread})`}
+        className="rounded-lg px-2 py-2 text-base font-medium text-white hover:bg-white/10 lg:px-3 lg:text-[1.25rem]"
       >
-        <span aria-hidden="true">🔔 </span>Notifikasi ({unread})
+        <span aria-hidden="true">🔔 </span>
+        <span className="hidden sm:inline">Notifikasi </span>({unread})
       </button>
 
       {open ? (
         <div
           role="dialog"
           aria-label="Notifikasi"
-          className="absolute right-0 top-[calc(100%+0.75rem)] z-40 max-h-[calc(100vh-7rem)] w-[min(26rem,92vw)] overflow-y-auto rounded-xl border border-line bg-white p-5 text-ink shadow-xl"
+          className="fixed inset-x-3 top-24 z-40 max-h-[calc(100vh-7rem)] overflow-y-auto rounded-xl border border-line bg-white p-5 text-ink shadow-xl sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+0.75rem)] sm:w-[min(26rem,92vw)]"
         >
           <div className="flex items-start justify-between">
             <div>

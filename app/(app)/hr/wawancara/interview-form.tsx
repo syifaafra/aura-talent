@@ -38,7 +38,7 @@ export function InterviewForm({
     <form action={action}>
       <input type="hidden" name="proposalId" value={proposalId} />
       <div className="grid gap-6 xl:grid-cols-[1.9fr_1fr]">
-        <div className="space-y-6">
+        <div className="min-w-0 space-y-6">
           <Card>
             <h2 className="mb-5 text-[1.55rem] font-semibold">Atur jadwal wawancara</h2>
             <div className="grid gap-5 md:grid-cols-2">
